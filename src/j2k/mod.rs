@@ -4204,13 +4204,8 @@ fn opj_j2k_write_sod(
         *p_data_written = (*p_data_written as core::ffi::c_uint).wrapping_add(2u32) as OPJ_UINT32;
         if p_j2k.encoder().m_PLT != 0 {
             let mut l_data_written_PLT = 0 as OPJ_UINT32;
-            let mut p_PLT_buffer =
-                opj_malloc(p_j2k.encoder().m_reserved_bytes_for_PLT as size_t) as *mut OPJ_BYTE;
-            if p_PLT_buffer.is_null() {
-                event_msg!(p_manager, EVT_ERROR, "Cannot allocate memory\n",);
-                opj_tcd_marker_info_destroy(marker_info);
-                return 0i32;
-            }
+            let mut plt_buf = alloc::vec![0u8; p_j2k.encoder().m_reserved_bytes_for_PLT as usize];
+            let p_PLT_buffer = plt_buf.as_mut_ptr();
             if opj_j2k_write_plt_in_memory(
                 p_j2k,
                 marker_info,
@@ -4220,7 +4215,6 @@ fn opj_j2k_write_sod(
             ) == 0
             {
                 opj_tcd_marker_info_destroy(marker_info);
-                opj_free(p_PLT_buffer as *mut core::ffi::c_void);
                 return 0i32;
             }
             assert!(l_data_written_PLT <= p_j2k.encoder().m_reserved_bytes_for_PLT);
@@ -4235,7 +4229,6 @@ fn opj_j2k_write_sod(
                 p_PLT_buffer as *const core::ffi::c_void,
                 l_data_written_PLT as usize,
             );
-            opj_free(p_PLT_buffer as *mut core::ffi::c_void);
             *p_data_written = (*p_data_written as core::ffi::c_uint)
                 .wrapping_add(l_data_written_PLT) as OPJ_UINT32
         }
