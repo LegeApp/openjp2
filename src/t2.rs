@@ -19,7 +19,7 @@ extern "C" {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub(crate) struct opj_t2 {
     pub image: *mut opj_image_t,
     pub cp: *mut opj_cp_t,
@@ -526,22 +526,17 @@ pub(crate) fn opj_t2_create(
     mut p_image: *mut opj_image_t,
     mut p_cp: *mut opj_cp_t,
 ) -> *mut opj_t2_t {
-    unsafe {
-        /* create the t2 structure */
-        let mut l_t2 =
-            opj_calloc(1i32 as size_t, core::mem::size_of::<opj_t2_t>()) as *mut opj_t2_t;
-        if l_t2.is_null() {
-            return std::ptr::null_mut::<opj_t2_t>();
-        }
-        (*l_t2).image = p_image;
-        (*l_t2).cp = p_cp;
-        l_t2
-    }
+    let mut t2 = Box::new(opj_t2_t::default());
+    t2.image = p_image;
+    t2.cp = p_cp;
+    Box::into_raw(t2)
 }
 
 pub(crate) fn opj_t2_destroy(mut t2: *mut opj_t2_t) {
     if !t2.is_null() {
-        opj_free(t2 as *mut core::ffi::c_void);
+        unsafe {
+            drop(Box::from_raw(t2));
+        }
     };
 }
 /* *
