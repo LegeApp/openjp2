@@ -1,0 +1,16 @@
+/target/
+
+# Test outputs / artifacts
+*.jp2
+*.j2k
+*.jpt
+*.j2c
+*.jpc
+*.jhc
+*.jph
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
