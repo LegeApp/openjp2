@@ -8424,83 +8424,20 @@ impl Drop for opj_j2k {
         cstr_ptr
       );
         }
-        // Tear down encoder vs decoder storage using the enum, not `m_is_decoder` (flag can diverge).
-        match &mut self.m_specific_param {
-            J2kSpecificParam::Decoder(dec) => {
-                if dec.m_default_tcp.is_some() {
-                    if trace {
-                        eprintln!(
-                            "[openjp2] drop opj_j2k: destroy decoder default_tcp={:p}",
-                            dec.m_default_tcp.as_ref().unwrap().as_ref() as *const opj_tcp_t
-                        );
-                    }
-                    let mut tcp = dec.m_default_tcp.take().unwrap();
-                    opj_j2k_tcp_destroy((&mut *tcp) as *mut opj_tcp_t);
-                }
-                if trace {
-                    eprintln!(
-                        "[openjp2] drop opj_j2k: clear decoder header_data len={}",
-                        dec.m_header_data.len()
-                    );
-                }
-                dec.m_header_data.clear();
-                dec.m_header_data_size = 0 as OPJ_UINT32;
-                if trace {
-                    eprintln!(
-                        "[openjp2] drop opj_j2k: clear decoder comps_indices_to_decode len={}",
-                        dec.m_comps_indices_to_decode.len()
-                    );
-                }
-                dec.m_comps_indices_to_decode.clear();
-                dec.m_numcomps_to_decode = 0 as OPJ_UINT32;
-            }
-            J2kSpecificParam::Encoder(enc) => {
-                if trace {
-                    eprintln!(
-                        "[openjp2] drop opj_j2k: clear encoder encoded_tile_data len={}",
-                        enc.m_encoded_tile_data.len()
-                    );
-                }
-                enc.m_encoded_tile_data.clear();
-                enc.m_encoded_tile_size = 0 as OPJ_UINT32;
-                if trace {
-                    eprintln!(
-                        "[openjp2] drop opj_j2k: clear encoder tlm_sot_offsets_buffer len={}",
-                        enc.m_tlm_sot_offsets_buffer.len()
-                    );
-                }
-                enc.m_tlm_sot_offsets_buffer.clear();
-                enc.m_tlm_sot_offsets_current = 0;
-                if trace {
-                    eprintln!(
-                        "[openjp2] drop opj_j2k: clear encoder header_tile_data len={}",
-                        enc.m_header_tile_data.len()
-                    );
-                }
-                enc.m_header_tile_data.clear();
-                enc.m_header_tile_data_size = 0 as OPJ_UINT32;
-            }
-        }
-        if trace {
-            eprintln!("[openjp2] drop opj_j2k: destroy cp");
-        }
-        opj_j2k_cp_destroy(&mut self.m_cp);
-        if trace {
-            eprintln!("[openjp2] drop opj_j2k: memset cp");
-        }
-        // Reset `m_cp` after destroy; do not `memset` — `comment` is an owned `Option<CString>`.
-        self.m_cp = opj_cp::default();
-        if trace {
-            let cstr_ptr = self
-                .cstr_index
-                .as_deref()
-                .map(|b| (&b.raw) as *const opj_codestream_index_t)
-                .unwrap_or(std::ptr::null());
-            eprintln!("[openjp2] drop opj_j2k: destroy cstr_index={:p}", cstr_ptr);
-        }
+        // All owned Vec/Box/Option/CString/enum fields (m_specific_param, m_cp, m_tcd, etc.)
+        // are dropped automatically by Rust after this fn returns. No manual .clear() needed.
+
+        // cstr_index contains raw C-allocated inner pointers that need manual cleanup.
         if let Some(mut cstr) = self.cstr_index.take() {
+            if trace {
+                eprintln!(
+                    "[openjp2] drop opj_j2k: destroy cstr_index={:p}",
+                    (&cstr.raw) as *const opj_codestream_index_t
+                );
+            }
             j2k_clear_cstr_index_contents_internal((&mut cstr.raw) as *mut opj_codestream_index_t);
         }
+        // m_private_image and m_output_image are raw-pointer-owned; must free manually.
         if trace {
             eprintln!(
                 "[openjp2] drop opj_j2k: destroy private_image={:p}",
@@ -8706,89 +8643,6 @@ fn opj_j2k_tcp_data_destroy(mut p_tcp: *mut opj_tcp_t) {
             (*p_tcp).m_data.clear();
         }
         (*p_tcp).m_data_size = 0 as OPJ_UINT32;
-    }
-}
-/* *
- * Destroys a coding parameter structure.
- *
- * @param       p_cp            the coding parameter to destroy.
- */
-fn opj_j2k_cp_destroy(mut p_cp: *mut opj_cp_t) {
-    unsafe {
-        let trace = std::env::var_os("OPENJP2_TRACE_DROP").is_some();
-        let mut l_nb_tiles: OPJ_UINT32 = 0; /* ppm_data belongs to the allocated buffer pointed by ppm_buffer */
-        let mut l_current_tile = std::ptr::null_mut::<opj_tcp_t>();
-        if p_cp.is_null() {
-            return;
-        }
-        if trace {
-            eprintln!(
-                "[openjp2] drop opj_j2k: cp_destroy p_cp={:p} is_decoder={} tw={} th={} tcps={:p}",
-                p_cp,
-                (*p_cp).m_specific_param.is_decoder(),
-                (*p_cp).tw,
-                (*p_cp).th,
-                (*p_cp).tcps.as_ptr()
-            );
-        }
-        if !(*p_cp).tcps.is_empty() {
-            let mut i: OPJ_UINT32 = 0;
-            l_nb_tiles = (*p_cp).th.wrapping_mul((*p_cp).tw);
-            i = 0u32;
-            while i < l_nb_tiles {
-                l_current_tile = &mut (&mut (*p_cp).tcps)[i as usize] as *mut opj_tcp_t;
-                if trace {
-                    eprintln!(
-                        "[openjp2] drop opj_j2k: cp_destroy destroy tcp[{}]={:p}",
-                        i, l_current_tile
-                    );
-                }
-                opj_j2k_tcp_destroy(l_current_tile);
-                i += 1;
-            }
-            if trace {
-                eprintln!(
-                    "[openjp2] drop opj_j2k: cp_destroy clear tcps len={}",
-                    (*p_cp).tcps.len()
-                );
-            }
-            (*p_cp).tcps.clear();
-        }
-        if trace {
-            eprintln!(
-                "[openjp2] drop opj_j2k: cp_destroy clear ppm_markers len={}",
-                (*p_cp).ppm_markers.len()
-            );
-        }
-        // `ppm_markers` owns its payload Vecs; dropping/clearing the outer Vec is sufficient.
-        (*p_cp).ppm_markers.clear();
-        if trace {
-            eprintln!(
-                "[openjp2] drop opj_j2k: cp_destroy clear ppm_buffer len={}",
-                (*p_cp).ppm_buffer.len()
-            );
-        }
-        (*p_cp).ppm_buffer.clear();
-        (*p_cp).ppm_data = std::ptr::null_mut::<OPJ_BYTE>();
-        (*p_cp).ppm_data_size = 0u32;
-        (*p_cp).ppm_len = 0u32;
-        if trace {
-            eprintln!(
-                "[openjp2] drop opj_j2k: cp_destroy drop comment={:?}",
-                (*p_cp).comment.as_ref().map(|c| c.as_ptr())
-            );
-        }
-        (*p_cp).comment = None;
-        if !(*p_cp).m_specific_param.is_decoder() {
-            if trace {
-                eprintln!(
-                    "[openjp2] drop opj_j2k: cp_destroy drop m_matrice len={}",
-                    (*p_cp).m_specific_param.enc().m_matrice.len()
-                );
-            }
-            // Vec<OPJ_INT32> drops automatically; clear for trace visibility
-            (*p_cp).m_specific_param.enc_mut().m_matrice.clear();
-        };
     }
 }
 /* *
