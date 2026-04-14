@@ -3226,26 +3226,21 @@ fn opj_tcd_is_whole_tilecomp_decoding(mut p_tcd: &mut opj_tcd, mut compno: OPJ_U
 /* ----------------------------------------------------------------------- */
 
 pub(crate) fn opj_tcd_marker_info_create(mut need_PLT: OPJ_BOOL) -> *mut opj_tcd_marker_info_t {
-    unsafe {
-        let mut l_tcd_marker_info = opj_calloc(
-            1i32 as size_t,
-            core::mem::size_of::<opj_tcd_marker_info_t>(),
-        ) as *mut opj_tcd_marker_info_t;
-        if l_tcd_marker_info.is_null() {
-            return std::ptr::null_mut::<opj_tcd_marker_info_t>();
-        }
-        (*l_tcd_marker_info).need_PLT = need_PLT;
-        l_tcd_marker_info
-    }
+    let mut info = Box::new(opj_tcd_marker_info_t::default());
+    info.need_PLT = need_PLT;
+    Box::into_raw(info)
 }
 /* ----------------------------------------------------------------------- */
 
 pub(crate) fn opj_tcd_marker_info_destroy(mut p_tcd_marker_info: *mut opj_tcd_marker_info_t) {
+    if p_tcd_marker_info.is_null() {
+        return;
+    }
     unsafe {
-        if !p_tcd_marker_info.is_null() {
-            opj_free((*p_tcd_marker_info).p_packet_size as *mut core::ffi::c_void);
-            opj_free(p_tcd_marker_info as *mut core::ffi::c_void);
-        };
+        let mut boxed = Box::from_raw(p_tcd_marker_info);
+        boxed.p_packet_size = std::ptr::null_mut();
+        boxed.packet_sizes.clear();
+        boxed.packet_count = 0;
     }
 }
 /* ----------------------------------------------------------------------- */

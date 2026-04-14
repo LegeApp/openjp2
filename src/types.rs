@@ -221,13 +221,24 @@ impl Default for DecoderParameters {
     }
 }
 
-#[derive(Copy, Clone)]
 pub(crate) struct opj_tcd_marker_info {
     pub need_PLT: OPJ_BOOL,
     pub packet_count: OPJ_UINT32,
     pub p_packet_size: *mut OPJ_UINT32,
+    pub packet_sizes: Vec<OPJ_UINT32>,
 }
 pub(crate) type opj_tcd_marker_info_t = opj_tcd_marker_info;
+
+impl Default for opj_tcd_marker_info {
+    fn default() -> Self {
+        Self {
+            need_PLT: 0,
+            packet_count: 0,
+            p_packet_size: std::ptr::null_mut(),
+            packet_sizes: Vec::new(),
+        }
+    }
+}
 
 pub struct Stream {
     pub(crate) m_inner: super::stream::StreamInner,

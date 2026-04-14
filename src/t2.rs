@@ -238,14 +238,9 @@ pub(crate) fn opj_t2_encode_packets(
 
                 assert!((*p_marker_info).packet_count == 0u32);
                 assert!((*p_marker_info).p_packet_size.is_null());
-                (*p_marker_info).p_packet_size = opj_malloc(
-                    (opj_get_encoding_packet_count(l_image, l_cp, p_tile_no) as usize)
-                        .wrapping_mul(core::mem::size_of::<OPJ_UINT32>()),
-                ) as *mut OPJ_UINT32;
-                if (*p_marker_info).p_packet_size.is_null() {
-                    opj_pi_destroy(l_pi, l_nb_pocs);
-                    return 0i32;
-                }
+                let packet_count = opj_get_encoding_packet_count(l_image, l_cp, p_tile_no) as usize;
+                (*p_marker_info).packet_sizes = vec![0; packet_count];
+                (*p_marker_info).p_packet_size = (*p_marker_info).packet_sizes.as_mut_ptr();
             }
             while opj_pi_next(l_current_pi) != 0 {
                 if (*l_current_pi).layno < p_maxlayers {
