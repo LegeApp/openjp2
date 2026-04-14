@@ -2020,6 +2020,8 @@ pub(crate) fn opj_pi_create_decode(
         let mut compno: OPJ_UINT32 = 0;
         let mut resno: OPJ_UINT32 = 0;
         /* to store w, h, dx and dy for all components and resolutions */
+        let mut l_tmp_data_vec: Vec<OPJ_UINT32> = Vec::new();
+        let mut l_tmp_ptr_vec: Vec<*mut OPJ_UINT32> = Vec::new();
         let mut l_tmp_data = std::ptr::null_mut::<OPJ_UINT32>();
         let mut l_tmp_ptr = std::ptr::null_mut::<*mut OPJ_UINT32>();
         /* encoding parameters to set */
@@ -2053,25 +2055,13 @@ pub(crate) fn opj_pi_create_decode(
         l_tcp = &mut (&mut (*(p_cp as *mut opj_cp_t)).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
         l_bound = (*l_tcp).numpocs.wrapping_add(1u32);
         l_data_stride = (4i32 * 33i32) as OPJ_UINT32;
-        l_tmp_data = opj_malloc(
-            (l_data_stride.wrapping_mul(numcomps) as usize)
-                .wrapping_mul(core::mem::size_of::<OPJ_UINT32>()),
-        ) as *mut OPJ_UINT32;
-        if l_tmp_data.is_null() {
-            return std::ptr::null_mut::<opj_pi_iterator_t>();
-        }
-        l_tmp_ptr =
-            opj_malloc((numcomps as usize).wrapping_mul(core::mem::size_of::<*mut OPJ_UINT32>()))
-                as *mut *mut OPJ_UINT32;
-        if l_tmp_ptr.is_null() {
-            opj_free(l_tmp_data as *mut core::ffi::c_void);
-            return std::ptr::null_mut::<opj_pi_iterator_t>();
-        }
+        l_tmp_data_vec = vec![0; (l_data_stride.wrapping_mul(numcomps)) as usize];
+        l_tmp_data = l_tmp_data_vec.as_mut_ptr();
+        l_tmp_ptr_vec = vec![std::ptr::null_mut::<OPJ_UINT32>(); numcomps as usize];
+        l_tmp_ptr = l_tmp_ptr_vec.as_mut_ptr();
         /* memory allocation for pi */
         l_pi = opj_pi_create(p_image, p_cp, p_tile_no, manager);
         if l_pi.is_null() {
-            opj_free(l_tmp_data as *mut core::ffi::c_void);
-            opj_free(l_tmp_ptr as *mut core::ffi::c_void);
             return std::ptr::null_mut::<opj_pi_iterator_t>();
         }
         l_encoding_value_ptr = l_tmp_data;
@@ -2220,10 +2210,6 @@ pub(crate) fn opj_pi_create_decode(
             l_current_pi = l_current_pi.offset(1);
             pino += 1;
         }
-        opj_free(l_tmp_data as *mut core::ffi::c_void);
-        l_tmp_data = std::ptr::null_mut::<OPJ_UINT32>();
-        opj_free(l_tmp_ptr as *mut core::ffi::c_void);
-        l_tmp_ptr = std::ptr::null_mut::<*mut OPJ_UINT32>();
         if (*l_tcp).POC {
             opj_pi_update_decode_poc(l_pi, l_tcp, l_max_prec, l_max_res);
         } else {
