@@ -2450,17 +2450,12 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
         }
         if p_tcd.tcd_image.tiles.numcomps >= 3u32 {
             if (*l_tcp).mct == 2u32 {
-                let mut l_data = std::ptr::null_mut::<*mut OPJ_BYTE>();
+                let mut l_data_vec: Vec<*mut OPJ_BYTE> = Vec::new();
                 if (*l_tcp).m_mct_decoding_matrix.is_empty() {
                     return 1i32;
                 }
-                l_data = opj_malloc(
-                    (p_tcd.tcd_image.tiles.numcomps as usize)
-                        .wrapping_mul(core::mem::size_of::<*mut OPJ_BYTE>()),
-                ) as *mut *mut OPJ_BYTE;
-                if l_data.is_null() {
-                    return 0i32;
-                }
+                l_data_vec = vec![std::ptr::null_mut(); p_tcd.tcd_image.tiles.numcomps as usize];
+                let l_data = l_data_vec.as_mut_ptr();
                 i = 0 as OPJ_UINT32;
                 while i < p_tcd.tcd_image.tiles.numcomps {
                     if p_tcd.whole_tile_decoding != 0 {
@@ -2486,10 +2481,8 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
                     );
                 }
                 if mct_result == 0 {
-                    opj_free(l_data as *mut core::ffi::c_void);
                     return 0i32;
                 }
-                opj_free(l_data as *mut core::ffi::c_void);
             } else if (&(*l_tcp).tccps)[0].qmfbid == 1u32 {
                 #[cfg(feature = "profiler")]
                 let _span = Span::new(Section::Mct);
