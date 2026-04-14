@@ -1856,59 +1856,57 @@ fn opj_j2k_write_coc(
     mut p_stream: &mut Stream,
     mut p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
-    unsafe {
-        let mut l_coc_size: OPJ_UINT32 = 0;
-        let mut l_remaining_size: OPJ_UINT32 = 0;
-        let mut l_comp_room: OPJ_UINT32 = 0;
-        /* preconditions */
+    let mut l_coc_size: OPJ_UINT32 = 0;
+    let mut l_remaining_size: OPJ_UINT32 = 0;
+    let mut l_comp_room: OPJ_UINT32 = 0;
+    /* preconditions */
 
-        l_comp_room = if p_j2k.private_image().numcomps <= 256u32 {
-            1i32
-        } else {
-            2i32
-        } as OPJ_UINT32;
-        l_coc_size = (5u32)
-            .wrapping_add(l_comp_room)
-            .wrapping_add(opj_j2k_get_SPCod_SPCoc_size(
-                p_j2k,
-                p_j2k.m_current_tile_number,
-                p_comp_no,
-            ));
-        if l_coc_size > p_j2k.encoder().m_header_tile_data_size {
-            let enc = p_j2k.encoder();
-            enc.m_header_tile_data.resize(l_coc_size as usize, 0);
-            enc.m_header_tile_data_size = l_coc_size;
-            if enc.m_header_tile_data.is_empty() && l_coc_size != 0 {
-                event_msg!(
-                    p_manager,
-                    EVT_ERROR,
-                    "Not enough memory to write COC marker\n",
-                );
-                return 0i32;
-            }
-        }
-        let header_tile_ptr = {
-            let enc = p_j2k.encoder();
-            enc.m_header_tile_data.as_mut_ptr()
-        };
-        opj_j2k_write_coc_in_memory(
+    l_comp_room = if p_j2k.private_image().numcomps <= 256u32 {
+        1i32
+    } else {
+        2i32
+    } as OPJ_UINT32;
+    l_coc_size = (5u32)
+        .wrapping_add(l_comp_room)
+        .wrapping_add(opj_j2k_get_SPCod_SPCoc_size(
             p_j2k,
+            p_j2k.m_current_tile_number,
             p_comp_no,
-            header_tile_ptr,
-            &mut l_remaining_size,
-            p_manager,
-        );
-        if opj_stream_write_data(
-            p_stream,
-            p_j2k.encoder().m_header_tile_data.as_ptr(),
-            l_coc_size as OPJ_SIZE_T,
-            p_manager,
-        ) != l_coc_size as usize
-        {
+        ));
+    if l_coc_size > p_j2k.encoder().m_header_tile_data_size {
+        let enc = p_j2k.encoder();
+        enc.m_header_tile_data.resize(l_coc_size as usize, 0);
+        enc.m_header_tile_data_size = l_coc_size;
+        if enc.m_header_tile_data.is_empty() && l_coc_size != 0 {
+            event_msg!(
+                p_manager,
+                EVT_ERROR,
+                "Not enough memory to write COC marker\n",
+            );
             return 0i32;
         }
-        1i32
     }
+    let header_tile_ptr = {
+        let enc = p_j2k.encoder();
+        enc.m_header_tile_data.as_mut_ptr()
+    };
+    opj_j2k_write_coc_in_memory(
+        p_j2k,
+        p_comp_no,
+        header_tile_ptr,
+        &mut l_remaining_size,
+        p_manager,
+    );
+    if opj_stream_write_data(
+        p_stream,
+        p_j2k.encoder().m_header_tile_data.as_ptr(),
+        l_coc_size as OPJ_SIZE_T,
+        p_manager,
+    ) != l_coc_size as usize
+    {
+        return 0i32;
+    }
+    1i32
 }
 
 /* *
@@ -2025,26 +2023,24 @@ fn opj_j2k_write_coc_in_memory(
  * @param       p_j2k   the jpeg2000 codec to use.
  */
 fn opj_j2k_get_max_coc_size(mut p_j2k: &mut opj_j2k) -> OPJ_UINT32 {
-    unsafe {
-        let mut i: OPJ_UINT32 = 0;
-        let mut j: OPJ_UINT32 = 0;
-        let mut l_nb_comp: OPJ_UINT32 = 0;
-        let mut l_nb_tiles: OPJ_UINT32 = 0;
-        let mut l_max = 0 as OPJ_UINT32;
-        /* preconditions */
-        l_nb_tiles = p_j2k.m_cp.tw.wrapping_mul(p_j2k.m_cp.th);
-        l_nb_comp = p_j2k.private_image().numcomps;
-        i = 0 as OPJ_UINT32;
-        while i < l_nb_tiles {
-            j = 0 as OPJ_UINT32;
-            while j < l_nb_comp {
-                l_max = opj_uint_max(l_max, opj_j2k_get_SPCod_SPCoc_size(p_j2k, i, j));
-                j += 1;
-            }
-            i += 1;
+    let mut i: OPJ_UINT32 = 0;
+    let mut j: OPJ_UINT32 = 0;
+    let mut l_nb_comp: OPJ_UINT32 = 0;
+    let mut l_nb_tiles: OPJ_UINT32 = 0;
+    let mut l_max = 0 as OPJ_UINT32;
+    /* preconditions */
+    l_nb_tiles = p_j2k.m_cp.tw.wrapping_mul(p_j2k.m_cp.th);
+    l_nb_comp = p_j2k.private_image().numcomps;
+    i = 0 as OPJ_UINT32;
+    while i < l_nb_tiles {
+        j = 0 as OPJ_UINT32;
+        while j < l_nb_comp {
+            l_max = opj_uint_max(l_max, opj_j2k_get_SPCod_SPCoc_size(p_j2k, i, j));
+            j += 1;
         }
-        (6u32).wrapping_add(l_max)
+        i += 1;
     }
+    (6u32).wrapping_add(l_max)
 }
 
 /* *
@@ -2263,60 +2259,58 @@ fn opj_j2k_write_qcc(
     mut p_stream: &mut Stream,
     mut p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
-    unsafe {
-        let mut l_qcc_size: OPJ_UINT32 = 0;
-        let mut l_remaining_size: OPJ_UINT32 = 0;
-        /* preconditions */
+    let mut l_qcc_size: OPJ_UINT32 = 0;
+    let mut l_remaining_size: OPJ_UINT32 = 0;
+    /* preconditions */
 
-        l_qcc_size = (5u32).wrapping_add(opj_j2k_get_SQcd_SQcc_size(
-            p_j2k,
-            p_j2k.m_current_tile_number,
-            p_comp_no,
-        ));
-        l_qcc_size = (l_qcc_size as core::ffi::c_uint).wrapping_add(if p_j2k.private_image()
-            .numcomps
-            <= 256u32
-        {
-            0i32
-        } else {
-            1i32
-        } as core::ffi::c_uint) as OPJ_UINT32;
-        l_remaining_size = l_qcc_size;
-        if l_qcc_size > p_j2k.encoder().m_header_tile_data_size {
-            let enc = p_j2k.encoder();
-            enc.m_header_tile_data.resize(l_qcc_size as usize, 0);
-            enc.m_header_tile_data_size = l_qcc_size;
-            if enc.m_header_tile_data.is_empty() && l_qcc_size != 0 {
-                event_msg!(
-                    p_manager,
-                    EVT_ERROR,
-                    "Not enough memory to write QCC marker\n",
-                );
-                return 0i32;
-            }
-        }
-        let header_tile_ptr = {
-            let enc = p_j2k.encoder();
-            enc.m_header_tile_data.as_mut_ptr()
-        };
-        opj_j2k_write_qcc_in_memory(
-            p_j2k,
-            p_comp_no,
-            header_tile_ptr,
-            &mut l_remaining_size,
-            p_manager,
-        );
-        if opj_stream_write_data(
-            p_stream,
-            p_j2k.encoder().m_header_tile_data.as_ptr(),
-            l_qcc_size as OPJ_SIZE_T,
-            p_manager,
-        ) != l_qcc_size as usize
-        {
+    l_qcc_size = (5u32).wrapping_add(opj_j2k_get_SQcd_SQcc_size(
+        p_j2k,
+        p_j2k.m_current_tile_number,
+        p_comp_no,
+    ));
+    l_qcc_size = (l_qcc_size as core::ffi::c_uint).wrapping_add(if p_j2k.private_image()
+        .numcomps
+        <= 256u32
+    {
+        0i32
+    } else {
+        1i32
+    } as core::ffi::c_uint) as OPJ_UINT32;
+    l_remaining_size = l_qcc_size;
+    if l_qcc_size > p_j2k.encoder().m_header_tile_data_size {
+        let enc = p_j2k.encoder();
+        enc.m_header_tile_data.resize(l_qcc_size as usize, 0);
+        enc.m_header_tile_data_size = l_qcc_size;
+        if enc.m_header_tile_data.is_empty() && l_qcc_size != 0 {
+            event_msg!(
+                p_manager,
+                EVT_ERROR,
+                "Not enough memory to write QCC marker\n",
+            );
             return 0i32;
         }
-        1i32
     }
+    let header_tile_ptr = {
+        let enc = p_j2k.encoder();
+        enc.m_header_tile_data.as_mut_ptr()
+    };
+    opj_j2k_write_qcc_in_memory(
+        p_j2k,
+        p_comp_no,
+        header_tile_ptr,
+        &mut l_remaining_size,
+        p_manager,
+    );
+    if opj_stream_write_data(
+        p_stream,
+        p_j2k.encoder().m_header_tile_data.as_ptr(),
+        l_qcc_size as OPJ_SIZE_T,
+        p_manager,
+    ) != l_qcc_size as usize
+    {
+        return 0i32;
+    }
+    1i32
 }
 /* *
  * Compare QCC markers (quantization component)
@@ -2867,29 +2861,27 @@ fn opj_j2k_read_crg(
     mut p_header_size: OPJ_UINT32,
     mut p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
-    unsafe {
-        let mut l_nb_comp: OPJ_UINT32 = 0;
-        /* preconditions */
+    let mut l_nb_comp: OPJ_UINT32 = 0;
+    /* preconditions */
 
-        assert!(!p_header_data.is_null());
-        l_nb_comp = p_j2k.private_image().numcomps;
-        if p_header_size != l_nb_comp.wrapping_mul(4u32) {
-            event_msg!(p_manager, EVT_ERROR, "Error reading CRG marker\n",);
-            return 0i32;
-        }
-        /* Do not care of this at the moment since only local variables are set here */
-        /*
-        for
-                (i = 0; i < l_nb_comp; ++i)
-        {
-                opj_read_bytes(p_header_data,&l_Xcrg_i,2);                              // Xcrg_i
-                p_header_data+=2;
-                opj_read_bytes(p_header_data,&l_Ycrg_i,2);                              // Xcrg_i
-                p_header_data+=2;
-        }
-        */
-        1i32
+    assert!(!p_header_data.is_null());
+    l_nb_comp = p_j2k.private_image().numcomps;
+    if p_header_size != l_nb_comp.wrapping_mul(4u32) {
+        event_msg!(p_manager, EVT_ERROR, "Error reading CRG marker\n",);
+        return 0i32;
     }
+    /* Do not care of this at the moment since only local variables are set here */
+    /*
+    for
+            (i = 0; i < l_nb_comp; ++i)
+    {
+            opj_read_bytes(p_header_data,&l_Xcrg_i,2);                              // Xcrg_i
+            p_header_data+=2;
+            opj_read_bytes(p_header_data,&l_Ycrg_i,2);                              // Xcrg_i
+            p_header_data+=2;
+    }
+    */
+    1i32
 }
 /* *
  * Reads a TLM marker (Tile Length Marker)
@@ -4752,22 +4744,20 @@ fn opj_j2k_write_all_coc(
     mut p_stream: &mut Stream,
     mut p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
-    unsafe {
-        let mut compno: OPJ_UINT32 = 0;
-        /* preconditions */
+    let mut compno: OPJ_UINT32 = 0;
+    /* preconditions */
 
-        compno = 1 as OPJ_UINT32;
-        while compno < p_j2k.private_image().numcomps {
-            /* cod is first component of first tile */
-            if opj_j2k_compare_coc(p_j2k, 0 as OPJ_UINT32, compno) == 0
-                && opj_j2k_write_coc(p_j2k, compno, p_stream, p_manager) == 0
-            {
-                return 0i32;
-            }
-            compno += 1;
+    compno = 1 as OPJ_UINT32;
+    while compno < p_j2k.private_image().numcomps {
+        /* cod is first component of first tile */
+        if opj_j2k_compare_coc(p_j2k, 0 as OPJ_UINT32, compno) == 0
+            && opj_j2k_write_coc(p_j2k, compno, p_stream, p_manager) == 0
+        {
+            return 0i32;
         }
-        1i32
+        compno += 1;
     }
+    1i32
 }
 /* *
  * Writes QCC marker for each component.
@@ -4781,22 +4771,20 @@ fn opj_j2k_write_all_qcc(
     mut p_stream: &mut Stream,
     mut p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
-    unsafe {
-        let mut compno: OPJ_UINT32 = 0;
-        /* preconditions */
+    let mut compno: OPJ_UINT32 = 0;
+    /* preconditions */
 
-        compno = 1 as OPJ_UINT32;
-        while compno < p_j2k.private_image().numcomps {
-            /* qcd is first component of first tile */
-            if opj_j2k_compare_qcc(p_j2k, 0 as OPJ_UINT32, compno) == 0
-                && opj_j2k_write_qcc(p_j2k, compno, p_stream, p_manager) == 0
-            {
-                return 0i32;
-            }
-            compno += 1;
+    compno = 1 as OPJ_UINT32;
+    while compno < p_j2k.private_image().numcomps {
+        /* qcd is first component of first tile */
+        if opj_j2k_compare_qcc(p_j2k, 0 as OPJ_UINT32, compno) == 0
+            && opj_j2k_write_qcc(p_j2k, compno, p_stream, p_manager) == 0
+        {
+            return 0i32;
         }
-        1i32
+        compno += 1;
     }
+    1i32
 }
 /* *
  * Writes regions of interests.
