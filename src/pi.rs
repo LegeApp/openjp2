@@ -1628,13 +1628,21 @@ pub(crate) fn opj_pi_create(
         pino = 0 as OPJ_UINT32;
         while pino < l_poc_bound {
             (*l_current_pi).manager = *manager;
-            (*l_current_pi).comps = opj_calloc(
-                (*image).numcomps as size_t,
-                core::mem::size_of::<opj_pi_comp_t>(),
-            ) as *mut opj_pi_comp_t;
-            if (*l_current_pi).comps.is_null() {
-                opj_pi_destroy(l_pi, l_poc_bound);
-                return std::ptr::null_mut::<opj_pi_iterator_t>();
+            let numcomps_usize = (*image).numcomps as usize;
+            if numcomps_usize == 0 {
+                (*l_current_pi).comps = std::ptr::null_mut::<opj_pi_comp_t>();
+            } else {
+                let mut comps_vec = vec![
+                    opj_pi_comp_t {
+                        dx: 0,
+                        dy: 0,
+                        numresolutions: 0,
+                        resolutions: std::ptr::null_mut::<opj_pi_resolution_t>(),
+                    };
+                    numcomps_usize
+                ];
+                (*l_current_pi).comps = comps_vec.as_mut_ptr();
+                core::mem::forget(comps_vec);
             }
             (*l_current_pi).numcomps = (*image).numcomps;
             compno = 0 as OPJ_UINT32;
@@ -1642,13 +1650,21 @@ pub(crate) fn opj_pi_create(
                 let mut comp: *mut opj_pi_comp_t =
                     &mut *(*l_current_pi).comps.offset(compno as isize) as *mut opj_pi_comp_t;
                 tccp = &mut (&mut (*tcp).tccps)[compno as usize] as *mut opj_tccp_t;
-                (*comp).resolutions = opj_calloc(
-                    (*tccp).numresolutions as size_t,
-                    core::mem::size_of::<opj_pi_resolution_t>(),
-                ) as *mut opj_pi_resolution_t;
-                if (*comp).resolutions.is_null() {
-                    opj_pi_destroy(l_pi, l_poc_bound);
-                    return std::ptr::null_mut::<opj_pi_iterator_t>();
+                let nr = (*tccp).numresolutions as usize;
+                if nr == 0 {
+                    (*comp).resolutions = std::ptr::null_mut::<opj_pi_resolution_t>();
+                } else {
+                    let mut res_v = vec![
+                        opj_pi_resolution_t {
+                            pdx: 0,
+                            pdy: 0,
+                            pw: 0,
+                            ph: 0,
+                        };
+                        nr
+                    ];
+                    (*comp).resolutions = res_v.as_mut_ptr();
+                    core::mem::forget(res_v);
                 }
                 (*comp).numresolutions = (*tccp).numresolutions;
                 compno += 1;
@@ -2852,15 +2868,27 @@ pub(crate) fn opj_pi_destroy(mut p_pi: *mut opj_pi_iterator_t, mut p_nb_elements
                     compno = 0 as OPJ_UINT32;
                     while compno < (*l_current_pi).numcomps {
                         if !(*l_current_component).resolutions.is_null() {
-                            opj_free((*l_current_component).resolutions as *mut core::ffi::c_void);
+                            let nres = (*l_current_component).numresolutions as usize;
+                            let pres = (*l_current_component).resolutions;
                             (*l_current_component).resolutions =
-                                std::ptr::null_mut::<opj_pi_resolution_t>()
+                                std::ptr::null_mut::<opj_pi_resolution_t>();
+                            if nres > 0 {
+                                drop(Vec::from_raw_parts(pres, nres, nres));
+                            } else {
+                                opj_free(pres as *mut core::ffi::c_void);
+                            }
                         }
                         l_current_component = l_current_component.offset(1);
                         compno += 1;
                     }
-                    opj_free((*l_current_pi).comps as *mut core::ffi::c_void);
-                    (*l_current_pi).comps = std::ptr::null_mut::<opj_pi_comp_t>()
+                    let ncomp = (*l_current_pi).numcomps as usize;
+                    let pcomps = (*l_current_pi).comps;
+                    (*l_current_pi).comps = std::ptr::null_mut::<opj_pi_comp_t>();
+                    if ncomp > 0 {
+                        drop(Vec::from_raw_parts(pcomps, ncomp, ncomp));
+                    } else if !pcomps.is_null() {
+                        opj_free(pcomps as *mut core::ffi::c_void);
+                    }
                 }
                 l_current_pi = l_current_pi.offset(1);
                 pino += 1;

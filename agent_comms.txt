@@ -230,6 +230,9 @@ Timestamp: 2026-04-14
 - More **`tcd.rs`** `malloc`/`realloc` growth sites (resolution / precinct / code-block trees) in small slices.
 - **`pi.rs`**: `opj_pi_create` iterator slab + per-comp `resolutions` still `calloc`/`opj_free`; `include` buffer is now Rust-`Vec` (see below).
 
+## Update 2026-04-14b (junior)
+- **`pi.rs` / `opj_pi_create`**: per-iterator **`comps`** and per-component **`resolutions`** now use **`Vec` + `mem::forget`** instead of **`opj_calloc`**. **`opj_pi_destroy`** reclaims with **`Vec::from_raw_parts`** (fallback **`opj_free`** for `len==0` + non-null edge). Top-level **`l_pi`** iterator array still **`opj_calloc` / `opj_free`** (next step).
+
 ## Update2026-04-14 (junior)
 - **`types.rs` / `tcd.rs`**: `opj_tcd.used_component` decode mask is owned in **`used_component_owned: Option<Vec<OPJ_BOOL>>`**; `Drop` clears it (no `opj_free`). `opj_tcd` gets **manual `Clone`** so `used_component` is re-pointed into the cloned `Vec` (field-level fix for `opj_j2k: Clone`). `opj_tcd::new` no longer uses `..Default::default()` (E0509 with `Drop`).
 - **`pi.rs`**: packet-iterator **`include`** buffer: `opj_calloc` → `Vec` + `mem::forget` + **`Vec::from_raw_parts`** in `opj_pi_destroy` (still one free for shared buffer across POC iterators; `len==0` + non-null falls back to `opj_free`).
