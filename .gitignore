@@ -1,6 +1,8 @@
 /target/
 
 # Test outputs / artifacts
+roundtrip-visual/
+
 *.jp2
 # Track the large integration fixture (see tests/README.md)
 !tests/test2.jp2

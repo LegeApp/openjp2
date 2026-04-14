@@ -1,14 +1,17 @@
+use chrono::Local;
 use openjp2::openjpeg::{opj_set_default_decoder_parameters, opj_set_default_encoder_parameters};
 #[cfg(feature = "profiler")]
 use openjp2::profiler; // profiling access
 use openjp2::*;
+use ::image::{GrayImage, RgbImage, RgbaImage};
 use std::ffi::{c_char, c_void, CStr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 use tempfile::NamedTempFile;
 
 const ROUNDTRIP_TIMING_DOC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/ROUNDTRIP_TIMING.md");
+const ROUNDTRIP_STREAM_CAP: usize = 8 * 1024 * 1024;
 
 fn git_head_short() -> String {
     Command::new("git")
@@ -174,6 +177,129 @@ extern "C" fn log_error(msg: *const c_char, _data: *mut c_void) {
     }
 }
 
+fn roundtrip_visual_stamp() -> String {
+    let t = Local::now();
+    format!(
+        "{}_{:03}",
+        t.format("%Y-%m-%d_%H-%M-%S"),
+        t.timestamp_subsec_millis()
+    )
+}
+
+fn ensure_roundtrip_visual_dir() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("roundtrip-visual");
+    std::fs::create_dir_all(&dir).expect("create roundtrip-visual");
+    dir
+}
+
+/// Writes one JP2 and one PNG in `dir` using the **same** date/time stamp in both filenames.
+fn write_roundtrip_visual_pair(dir: &Path, stem: &str, jp2: &[u8], decoded: &opj_image) {
+    let stamp = roundtrip_visual_stamp();
+    let jp2_path = dir.join(format!("{stem}_{stamp}.jp2"));
+    let png_path = dir.join(format!("{stem}_{stamp}_decoded.png"));
+    std::fs::write(&jp2_path, jp2).expect("write visual jp2");
+    save_opj_image_png(&png_path, decoded).expect("write visual png");
+    eprintln!(
+        "[roundtrip] visual artifacts: {} | {}",
+        jp2_path.display(),
+        png_path.display()
+    );
+}
+
+fn clamp_visual_u8(v: i32) -> u8 {
+    v.clamp(0, 255) as u8
+}
+
+fn save_opj_image_png(path: &Path, img: &opj_image) -> Result<(), String> {
+    let w = (img.x1 - img.x0).max(0) as u32;
+    let h = (img.y1 - img.y0).max(0) as u32;
+    let ca = img.comps().ok_or_else(|| "no comps".to_string())?;
+    let len = (w as usize).saturating_mul(h as usize);
+    match ca.len() {
+        1 => {
+            let d = ca[0].data().ok_or_else(|| "component 0 data".to_string())?;
+            if d.len() != len {
+                return Err(format!("gray sample len {}", d.len()));
+            }
+            let raw: Vec<u8> = d.iter().map(|&x| clamp_visual_u8(x)).collect();
+            GrayImage::from_raw(w, h, raw)
+                .ok_or_else(|| "gray from_raw".to_string())?
+                .save(path)
+                .map_err(|e| e.to_string())?;
+        }
+        3 => {
+            let r = ca[0].data().ok_or_else(|| "component R data".to_string())?;
+            let g = ca[1].data().ok_or_else(|| "component G data".to_string())?;
+            let b = ca[2].data().ok_or_else(|| "component B data".to_string())?;
+            if r.len() != len || g.len() != len || b.len() != len {
+                return Err("rgb sample len mismatch".into());
+            }
+            let mut raw = Vec::with_capacity(len.saturating_mul(3));
+            for i in 0..len {
+                raw.push(clamp_visual_u8(r[i]));
+                raw.push(clamp_visual_u8(g[i]));
+                raw.push(clamp_visual_u8(b[i]));
+            }
+            RgbImage::from_raw(w, h, raw)
+                .ok_or_else(|| "rgb from_raw".to_string())?
+                .save(path)
+                .map_err(|e| e.to_string())?;
+        }
+        4 => {
+            let r = ca[0].data().ok_or_else(|| "component R data".to_string())?;
+            let g = ca[1].data().ok_or_else(|| "component G data".to_string())?;
+            let b = ca[2].data().ok_or_else(|| "component B data".to_string())?;
+            let a = ca[3].data().ok_or_else(|| "component A data".to_string())?;
+            if r.len() != len || g.len() != len || b.len() != len || a.len() != len {
+                return Err("rgba sample len mismatch".into());
+            }
+            let mut raw = Vec::with_capacity(len.saturating_mul(4));
+            for i in 0..len {
+                raw.push(clamp_visual_u8(r[i]));
+                raw.push(clamp_visual_u8(g[i]));
+                raw.push(clamp_visual_u8(b[i]));
+                raw.push(clamp_visual_u8(a[i]));
+            }
+            RgbaImage::from_raw(w, h, raw)
+                .ok_or_else(|| "rgba from_raw".to_string())?
+                .save(path)
+                .map_err(|e| e.to_string())?;
+        }
+        n => return Err(format!("unsupported component count {n} for PNG export")),
+    }
+    Ok(())
+}
+
+fn decode_jp2_stream(mut stream: Stream) -> (std::boxed::Box<opj_image>, f64) {
+    let t0 = Instant::now();
+    let mut dec_codec = Codec::new_decoder(CODEC_FORMAT::OPJ_CODEC_JP2).unwrap();
+    dec_codec.set_info_handler(Some(log_info), std::ptr::null_mut());
+    dec_codec.set_warning_handler(Some(log_warn), std::ptr::null_mut());
+    dec_codec.set_error_handler(Some(log_error), std::ptr::null_mut());
+    let mut dec_params = opj_dparameters_t::default();
+    unsafe { opj_set_default_decoder_parameters(&mut dec_params) };
+    assert_ne!(dec_codec.setup_decoder(&mut dec_params), 0);
+    let mut image = dec_codec.read_header(&mut stream).expect("read_header");
+    assert_ne!(
+        dec_codec.decode(&mut stream, &mut image),
+        0,
+        "decode failed"
+    );
+    assert_ne!(dec_codec.end_decompress(&mut stream), 0);
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    (image, ms)
+}
+
+fn decode_jp2_path(path: &Path) -> (std::boxed::Box<opj_image>, f64) {
+    let stream = Stream::new_file(path, ROUNDTRIP_STREAM_CAP, true).expect("open stream");
+    decode_jp2_stream(stream)
+}
+
+fn decode_jp2_bytes(jp2: &[u8]) -> (std::boxed::Box<opj_image>, f64) {
+    let stream = Stream::from_bytes(ROUNDTRIP_STREAM_CAP, jp2.to_vec());
+    decode_jp2_stream(stream)
+}
+
 /// Large real-world JP2 fixture: decode → lossless re-encode → decode, then compare to a fresh decode
 /// of the same fixture (so encoder in-place mutations cannot hide regressions).
 #[test]
@@ -185,36 +311,13 @@ fn encode_decode_roundtrip() {
         fixture.display()
     );
 
-    const STREAM_CAP: usize = 8 * 1024 * 1024;
-
-    fn decode_jp2_path(path: &Path) -> (std::boxed::Box<opj_image>, f64) {
-        let t0 = Instant::now();
-        let mut stream = Stream::new_file(path, STREAM_CAP, true).expect("open stream");
-        let mut dec_codec = Codec::new_decoder(CODEC_FORMAT::OPJ_CODEC_JP2).unwrap();
-        dec_codec.set_info_handler(Some(log_info), std::ptr::null_mut());
-        dec_codec.set_warning_handler(Some(log_warn), std::ptr::null_mut());
-        dec_codec.set_error_handler(Some(log_error), std::ptr::null_mut());
-        let mut dec_params = opj_dparameters_t::default();
-        unsafe { opj_set_default_decoder_parameters(&mut dec_params) };
-        assert_ne!(dec_codec.setup_decoder(&mut dec_params), 0);
-        let mut image = dec_codec.read_header(&mut stream).expect("read_header");
-        assert_ne!(
-            dec_codec.decode(&mut stream, &mut image),
-            0,
-            "decode failed"
-        );
-        assert_ne!(dec_codec.end_decompress(&mut stream), 0);
-        let ms = t0.elapsed().as_secs_f64() * 1000.0;
-        (image, ms)
-    }
-
     let (mut image_for_encode, decode_fixture_ms) = decode_jp2_path(&fixture);
 
     let outfile = NamedTempFile::new().unwrap();
     let out_path = outfile.path();
 
     let t_enc0 = Instant::now();
-    let mut enc_stream = Stream::new_file(out_path, STREAM_CAP, false).unwrap();
+    let mut enc_stream = Stream::new_file(out_path, ROUNDTRIP_STREAM_CAP, false).unwrap();
     let mut codec = Codec::new_encoder(CODEC_FORMAT::OPJ_CODEC_JP2).unwrap();
     codec.set_info_handler(Some(log_info), std::ptr::null_mut());
     codec.set_warning_handler(Some(log_warn), std::ptr::null_mut());
@@ -241,8 +344,19 @@ fn encode_decode_roundtrip() {
 
     drop(enc_stream);
 
+    let jp2_roundtrip_bytes =
+        std::fs::read(out_path).expect("read re-encoded jp2 for visual artifact");
+
     let (image_roundtrip, decode_roundtrip_ms) = decode_jp2_path(out_path);
     let (image_fixture_again, _) = decode_jp2_path(&fixture);
+
+    let visual_dir = ensure_roundtrip_visual_dir();
+    write_roundtrip_visual_pair(
+        &visual_dir,
+        "test2_lossless_roundtrip",
+        &jp2_roundtrip_bytes,
+        image_roundtrip.as_ref(),
+    );
 
     eprintln!(
         "[roundtrip] test2.jp2: decode_fixture={decode_fixture_ms:.3} ms encode={encode_ms:.3} ms decode_roundtrip={decode_roundtrip_ms:.3} ms total={:.3} ms",
@@ -259,6 +373,31 @@ fn encode_decode_roundtrip() {
     } else {
         assert_decoded_metadata_equal(image_fixture_again.as_ref(), image_roundtrip.as_ref());
     }
+}
+
+/// Encode `lear.png` (crate root, or `OPENJP2_LEAR_PNG`) to JP2, decode, write timestamped JP2 + PNG under `roundtrip-visual/`.
+#[test]
+fn lear_png_encode_decode_visual_roundtrip() {
+    let lear_path = std::env::var("OPENJP2_LEAR_PNG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| Path::new(env!("CARGO_MANIFEST_DIR")).join("lear.png"));
+    assert!(
+        lear_path.is_file(),
+        "Missing {} — add lear.png at the crate root or set OPENJP2_LEAR_PNG (see tests/README.md).",
+        lear_path.display()
+    );
+
+    let rgb_img = ::image::open(&lear_path)
+        .unwrap_or_else(|e| panic!("open {}: {e}", lear_path.display()))
+        .into_rgb8();
+    let (w, h) = rgb_img.dimensions();
+    let rgb = rgb_img.into_raw();
+    let jp2 = encode_rgb8_to_jp2_vec(w, h, &rgb, EncodeRgb8Options::default())
+        .expect("encode_rgb8_to_jp2_vec from lear png");
+
+    let (decoded, _) = decode_jp2_bytes(&jp2);
+    let visual_dir = ensure_roundtrip_visual_dir();
+    write_roundtrip_visual_pair(&visual_dir, "lear_png_lossless", &jp2, decoded.as_ref());
 }
 
 /// Known upstream edge-case: tiny rasters (e.g. 8x8) can fail `start_compress`.

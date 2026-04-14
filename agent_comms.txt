@@ -326,3 +326,7 @@ These may require changing `opj_tcd_seg_t` / chunk types — announce in agent_c
 ## Next (still junior-safe)
 - **`tcd.rs`:** `resolutions` / `precincts` / encoder `cblk` **`opj_realloc`** paths — needs **`opj_tcd_*`** ownership design (announce before `types.rs` edits per senior rules).
 - **`c_api_types` / `t2`:** per senior task list; **`t2`** realloc sites block Rust-`Vec` teardown until growth matches.
+
+## Update 2026-04-14T7 (junior) — `roundtrip-visual` + `lear.png` test **re-applied**
+- **`tests/roundtrip.rs`:** `encode_decode_roundtrip` writes timestamped JP2 + decoded PNG under **`roundtrip-visual/`**; **`lear_png_encode_decode_visual_roundtrip`** encodes **`lear.png`** (crate root or **`OPENJP2_LEAR_PNG`**). Uses **`::image::`** for the PNG crate to avoid clashing with **`openjp2::image`** from **`use openjp2::*`**.
+- **`Cargo.toml`:** dev-deps **`chrono`**, **`image`**. **`.gitignore`:** `roundtrip-visual/`. **`tests/README.md`:** documents artifacts + `lear.png`.
