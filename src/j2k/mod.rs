@@ -816,6 +816,7 @@ fn opj_j2k_check_poc_val(
 ) -> OPJ_BOOL {
     unsafe {
         let mut packet_array = std::ptr::null_mut::<OPJ_UINT32>();
+        let mut packet_array_vec: Vec<OPJ_UINT32> = Vec::new();
         let mut index: OPJ_UINT32 = 0;
         let mut resno: OPJ_UINT32 = 0;
         let mut compno: OPJ_UINT32 = 0;
@@ -826,11 +827,20 @@ fn opj_j2k_check_poc_val(
         let mut step_l = p_nb_resolutions.wrapping_mul(step_r);
         let mut loss = 0i32;
         assert!(p_nb_pocs > 0u32);
-        packet_array = opj_calloc(
-            (step_l as size_t).wrapping_mul(p_num_layers as usize),
-            core::mem::size_of::<OPJ_UINT32>(),
-        ) as *mut OPJ_UINT32;
-        if packet_array.is_null() {
+        let len = match (step_l as usize).checked_mul(p_num_layers as usize) {
+            Some(v) => v,
+            None => {
+                event_msg!(
+                    p_manager,
+                    EVT_ERROR,
+                    "Not enough memory for checking the poc values.\n",
+                );
+                return 0i32;
+            }
+        };
+        packet_array_vec = vec![0; len];
+        packet_array = packet_array_vec.as_mut_ptr();
+        if packet_array.is_null() && len != 0 {
             event_msg!(
                 p_manager,
                 EVT_ERROR,
@@ -894,7 +904,6 @@ fn opj_j2k_check_poc_val(
                 "Missing packets possible loss of data\n",
             );
         }
-        opj_free(packet_array as *mut core::ffi::c_void);
         (loss == 0) as core::ffi::c_int
     }
 }
