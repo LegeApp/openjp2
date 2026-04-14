@@ -1008,41 +1008,7 @@ fn opj_j2k_calculate_tp(
         l_nb_tiles = (*cp).tw.wrapping_mul((*cp).th);
         *p_nb_tiles = 0 as OPJ_UINT32;
         tcp = (*cp).tcps.as_mut_ptr();
-        /* INDEX >> */
         /* TODO mergeV2: check this part which use cstr_info */
-        /*if (p_j2k->cstr_info) {
-                opj_tile_info_t * l_info_tile_ptr = p_j2k->cstr_info->tile;
-
-                for (tileno = 0; tileno < l_nb_tiles; ++tileno) {
-                        OPJ_UINT32 cur_totnum_tp = 0;
-
-                        opj_pi_update_encoding_parameters(image,cp,tileno);
-
-                        for (pino = 0; pino <= tcp->numpocs; ++pino)
-                        {
-                                OPJ_UINT32 tp_num = opj_j2k_get_num_tp(cp,pino,tileno);
-
-                                *p_nb_tiles = *p_nb_tiles + tp_num;
-
-                                cur_totnum_tp += tp_num;
-                        }
-
-                        tcp->m_nb_tile_parts = cur_totnum_tp;
-
-                        l_info_tile_ptr->tp = (opj_tp_info_t *) opj_malloc(cur_totnum_tp * sizeof(opj_tp_info_t));
-                        if (l_info_tile_ptr->tp == 00) {
-                                return OPJ_FALSE;
-                        }
-
-                        memset(l_info_tile_ptr->tp,0,cur_totnum_tp * sizeof(opj_tp_info_t));
-
-                        l_info_tile_ptr->num_tps = cur_totnum_tp;
-
-                        ++l_info_tile_ptr;
-                        ++tcp;
-                }
-        }
-        else */
         tileno = 0 as OPJ_UINT32;
         while tileno < l_nb_tiles {
             let mut cur_totnum_tp = 0 as OPJ_UINT32;
@@ -3935,7 +3901,6 @@ fn opj_j2k_read_sot(
                     .offset(p_j2k.m_current_tile_number as isize))
                 .tp_index = owned.tile_tp_indices[tileno].as_mut_ptr();
             } else {
-                /*if (!p_j2k->cstr_index->tile_index[p_j2k->m_current_tile_number].tp_index)*/
                 if (*(*cstr_index)
                     .tile_index
                     .offset(p_j2k.m_current_tile_number as isize))
@@ -3986,33 +3951,6 @@ fn opj_j2k_read_sot(
                 }
             }
         }
-        /* FIXME move this onto a separate method to call before reading any SOT, remove part about main_end header, use a index struct inside p_j2k */
-        /* if (p_j2k->cstr_info) {
-        if (l_tcp->first) {
-        if (tileno == 0) {
-        p_j2k->cstr_info->main_head_end = p_stream_tell(p_stream) - 13;
-        }
-
-        p_j2k->cstr_info->tile[tileno].tileno = tileno;
-        p_j2k->cstr_info->tile[tileno].start_pos = p_stream_tell(p_stream) - 12;
-        p_j2k->cstr_info->tile[tileno].end_pos = p_j2k->cstr_info->tile[tileno].start_pos + totlen - 1;
-        p_j2k->cstr_info->tile[tileno].num_tps = numparts;
-
-        if (numparts) {
-        p_j2k->cstr_info->tile[tileno].tp = (opj_tp_info_t *) opj_malloc(numparts * sizeof(opj_tp_info_t));
-        }
-        else {
-        p_j2k->cstr_info->tile[tileno].tp = (opj_tp_info_t *) opj_malloc(10 * sizeof(opj_tp_info_t)); // Fixme (10)
-        }
-        }
-        else {
-        p_j2k->cstr_info->tile[tileno].end_pos += totlen;
-        }
-
-        p_j2k->cstr_info->tile[tileno].tp[partno].tp_start_pos = p_stream_tell(p_stream) - 12;
-        p_j2k->cstr_info->tile[tileno].tp[partno].tp_end_pos =
-        p_j2k->cstr_info->tile[tileno].tp[partno].tp_start_pos + totlen - 1;
-        }*/
         1i32
     }
 }
@@ -4136,28 +4074,6 @@ fn opj_j2k_write_sod(
         /* update tile coder */
         p_j2k.m_tcd.tp_num = p_j2k.encoder().m_current_poc_tile_part_number;
         p_j2k.m_tcd.cur_tp_num = p_j2k.encoder().m_current_tile_part_number;
-        /* INDEX >> */
-        /* TODO mergeV2: check this part which use cstr_info */
-        /*l_cstr_info = p_j2k->cstr_info;
-        if (l_cstr_info) {
-                if (!p_j2k->m_specific_param.m_encoder.m_current_tile_part_number ) {
-                        //TODO cstr_info->tile[p_j2k->m_current_tile_number].end_header = p_stream_tell(p_stream) + p_j2k->pos_correction - 1;
-                        l_cstr_info->tile[p_j2k->m_current_tile_number].tileno = p_j2k->m_current_tile_number;
-                }
-                else {*/
-        /*
-        TODO
-        if
-                (cstr_info->tile[p_j2k->m_current_tile_number].packet[cstr_info->packno - 1].end_pos < p_stream_tell(p_stream))
-        {
-                cstr_info->tile[p_j2k->m_current_tile_number].packet[cstr_info->packno].start_pos = p_stream_tell(p_stream);
-        }*/
-        /*}*/
-        /* UniPG>> */
-        /* USE_JPWL */
-        /* <<UniPG */
-        /*}*/
-        /* << INDEX */
         if p_j2k.encoder().m_current_tile_part_number == 0u32 {
             p_j2k.m_tcd.tcd_image.tiles.packno = 0 as OPJ_UINT32
         }
@@ -8320,8 +8236,7 @@ fn opj_j2k_copy_default_tcp_and_create_tcd(
         while i < l_nb_tiles {
             /* Copy default coding parameters into the current tile (Vec tccps preserved per tile). */
             let saved_tccps = std::mem::take(&mut (*l_tcp).tccps);
-            /* Free tile-local slabs (PPT, MCT, …) before replacing the struct so we do not leak *mut fields. */
-            opj_j2k_tcp_destroy(l_tcp);
+            // Assignment drops old *l_tcp (all fields are owned Vecs), then replaces with clone.
             *l_tcp = (*l_default_tcp).clone();
             (*l_tcp).tccps = saved_tccps;
             /* Initialize some values of the current tile coding parameters*/
@@ -8543,23 +8458,13 @@ pub(crate) fn j2k_destroy_cstr_index(mut p_cstr_ind: *mut opj_codestream_index_t
  *
  * @param       p_tcp           the tile coding parameter to destroy.
  */
-fn opj_j2k_tcp_destroy(mut p_tcp: *mut opj_tcp_t) {
-    unsafe {
-        if p_tcp.is_null() {
-            return;
-        }
-        // All fields of opj_tcp are owned types (Vecs, arrays, scalars).
-        // Assigning default() drops the old value (including all Vec allocations)
-        // and resets the struct to a clean state.
-        *p_tcp = opj_tcp::default();
-    }
+fn opj_j2k_tcp_destroy(p_tcp: &mut opj_tcp_t) {
+    // All fields of opj_tcp are owned types (Vecs, arrays, scalars).
+    // Assigning default() drops the old value (including all Vec allocations)
+    // and resets the struct to a clean state.
+    *p_tcp = opj_tcp::default();
 }
-fn opj_j2k_tcp_data_destroy(mut p_tcp: *mut opj_tcp_t) {
-    unsafe {
-        (*p_tcp).m_data.clear();
-        (*p_tcp).m_data_size = 0 as OPJ_UINT32;
-    }
-}
+
 /* *
  * Checks for invalid number of tile-parts in SOT marker (TPsot==TNsot). See issue 254.
  *
@@ -9075,7 +8980,7 @@ pub(crate) fn opj_j2k_decode_tile(
         }
         l_tcp = &mut p_j2k.m_cp.tcps[p_tile_index as usize] as *mut opj_tcp_t;
         if (*l_tcp).m_data.is_empty() {
-            opj_j2k_tcp_destroy(l_tcp);
+            opj_j2k_tcp_destroy(&mut *l_tcp);
             return 0i32;
         }
         /* When using the opj_read_tile_header / opj_decode_tile_data API */
@@ -9106,7 +9011,7 @@ pub(crate) fn opj_j2k_decode_tile(
             p_manager,
         ) == 0
         {
-            opj_j2k_tcp_destroy(l_tcp);
+            opj_j2k_tcp_destroy(&mut *l_tcp);
             p_j2k.decoder().m_state |= J2KState::ERR;
             event_msg!(p_manager, EVT_ERROR, "Failed to decode.\n",);
             return 0i32;
@@ -9122,7 +9027,8 @@ pub(crate) fn opj_j2k_decode_tile(
              * we destroy just the data which will be re-read in read_tile_header*/
             /*opj_j2k_tcp_destroy(l_tcp);
             p_j2k->m_tcd->tcp = 0;*/
-            opj_j2k_tcp_data_destroy(l_tcp);
+            (*l_tcp).m_data.clear();
+            (*l_tcp).m_data_size = 0 as OPJ_UINT32;
         }
         p_j2k.decoder().m_can_decode = false;
         p_j2k.decoder().m_state &= !(J2KState::DATA);
@@ -11307,7 +11213,9 @@ fn opj_j2k_decode_tiles(
                     && (*p_j2k.m_output_image).x1 == (*p_j2k.m_private_image).x1
                     && (*p_j2k.m_output_image).y1 == (*p_j2k.m_private_image).y1))
             {
-                opj_j2k_tcp_data_destroy(&mut p_j2k.m_cp.tcps[tile_info.index as usize]);
+                let tcp = &mut p_j2k.m_cp.tcps[tile_info.index as usize];
+                tcp.m_data.clear();
+                tcp.m_data_size = 0 as OPJ_UINT32;
             }
             event_msg!(
                 p_manager,
@@ -11430,7 +11338,11 @@ fn opj_j2k_decode_one_tile(
             if opj_j2k_update_image_data(&mut p_j2k.m_tcd, &mut *p_j2k.m_output_image) == 0 {
                 return 0i32;
             }
-            opj_j2k_tcp_data_destroy(&mut p_j2k.m_cp.tcps[tile_info.index as usize]);
+            {
+                let tcp = &mut p_j2k.m_cp.tcps[tile_info.index as usize];
+                tcp.m_data.clear();
+                tcp.m_data_size = 0 as OPJ_UINT32;
+            }
             event_msg!(
                 p_manager,
                 EVT_INFO,
@@ -12616,48 +12528,6 @@ fn opj_j2k_init_info(
 
     unsafe {
         /* TODO mergeV2: check this part which use cstr_info */
-        /*
-        let mut l_cstr_info = 0 as *mut opj_codestream_info_t;
-        l_cstr_info = p_j2k->cstr_info;
-
-        if (l_cstr_info)  {
-                OPJ_UINT32 compno;
-                l_cstr_info->tile = (opj_tile_info_t *) opj_malloc(p_j2k->m_cp.tw * p_j2k->m_cp.th * sizeof(opj_tile_info_t));
-
-                l_cstr_info->image_w = p_j2k->m_image->x1 - p_j2k->m_image->x0;
-                l_cstr_info->image_h = p_j2k->m_image->y1 - p_j2k->m_image->y0;
-
-                l_cstr_info->prog = (&p_j2k->m_cp.tcps[0])->prg;
-
-                l_cstr_info->tw = p_j2k->m_cp.tw;
-                l_cstr_info->th = p_j2k->m_cp.th;
-
-                l_cstr_info->tile_x = p_j2k->m_cp.tdx;*/
-        /* new version parser */
-        /*l_cstr_info->tile_y = p_j2k->m_cp.tdy;*/
-        /* new version parser */
-        /*l_cstr_info->tile_Ox = p_j2k->m_cp.tx0;*/
-        /* new version parser */
-        /*l_cstr_info->tile_Oy = p_j2k->m_cp.ty0;*/
-        /* new version parser */
-        /*l_cstr_info->numcomps = p_j2k->m_image->numcomps;
-
-        l_cstr_info->numlayers = (&p_j2k->m_cp.tcps[0])->numlayers;
-
-        l_cstr_info->numdecompos = (OPJ_INT32*) opj_malloc(p_j2k->m_image->numcomps * sizeof(OPJ_INT32));
-
-        for (compno=0; compno < p_j2k->m_image->numcomps; compno++) {
-                l_cstr_info->numdecompos[compno] = (&p_j2k->m_cp.tcps[0])->tccps->numresolutions - 1;
-        }
-
-        l_cstr_info->D_max = 0.0;       */
-        /* ADD Marcela */
-        /*l_cstr_info->main_head_start = opj_stream_tell(p_stream);*/
-        /* position of SOC */
-        /*l_cstr_info->maxmarknum = 100;
-        l_cstr_info->marker = (opj_marker_info_t *) opj_malloc(l_cstr_info->maxmarknum * sizeof(opj_marker_info_t));
-        l_cstr_info->marknum = 0;
-        }*/
         opj_j2k_calculate_tp(
             &mut p_j2k.m_cp,
             &mut p_j2k.encoder().m_total_tile_parts,
