@@ -1420,11 +1420,8 @@ fn opj_j2k_read_siz(
         }
         /* USE_JPWL */
         /* Allocate the resulting image components */
-        (*l_image).comps = opj_calloc(
-            (*l_image).numcomps as size_t,
-            core::mem::size_of::<opj_image_comp_t>(),
-        ) as *mut opj_image_comp_t;
-        if (*l_image).comps.is_null() {
+        if !(*l_image).alloc_comps((*l_image).numcomps) {
+            (*l_image).comps = std::ptr::null_mut::<opj_image_comp_t>();
             (*l_image).numcomps = 0 as OPJ_UINT32;
             event_msg!(
                 p_manager,
@@ -11751,15 +11748,9 @@ fn opj_j2k_move_data_from_codec_to_output_image(
         let mut compno: OPJ_UINT32 = 0;
         /* Move data and copy one information from codec to output image*/
         if p_j2k.decoder().m_numcomps_to_decode > 0u32 {
-            let mut newcomps = opj_malloc(
-                (p_j2k.decoder().m_numcomps_to_decode as usize)
-                    .wrapping_mul(core::mem::size_of::<opj_image_comp_t>()),
-            ) as *mut opj_image_comp_t;
-            if newcomps.is_null() {
-                opj_image_destroy(p_j2k.m_private_image);
-                p_j2k.m_private_image = std::ptr::null_mut::<opj_image_t>();
-                return 0i32;
-            }
+            let mut newcomps: Box<[opj_image_comp_t]> =
+                vec![opj_image_comp_t::default(); p_j2k.decoder().m_numcomps_to_decode as usize]
+                    .into_boxed_slice();
             compno = 0 as OPJ_UINT32;
             while compno < p_image.numcomps {
                 opj_image_data_free(
@@ -11772,17 +11763,12 @@ fn opj_j2k_move_data_from_codec_to_output_image(
             compno = 0 as OPJ_UINT32;
             while compno < p_j2k.decoder().m_numcomps_to_decode {
                 let mut src_compno = p_j2k.decoder().m_comps_indices_to_decode[compno as usize];
-                memcpy(
-                    &mut *newcomps.offset(compno as isize) as *mut opj_image_comp_t
-                        as *mut core::ffi::c_void,
-                    &mut *(*p_j2k.m_output_image).comps.offset(src_compno as isize)
-                        as *mut opj_image_comp_t as *const core::ffi::c_void,
-                    core::mem::size_of::<opj_image_comp_t>(),
-                );
-                (*newcomps.offset(compno as isize)).resno_decoded =
+                newcomps[compno as usize]
+                    .copy_props(&*(*p_j2k.m_output_image).comps.offset(src_compno as isize));
+                newcomps[compno as usize].resno_decoded =
                     (*(*p_j2k.m_output_image).comps.offset(src_compno as isize)).resno_decoded;
-                let fresh43 = &mut (*newcomps.offset(compno as isize)).data;
-                *fresh43 = (*(*p_j2k.m_output_image).comps.offset(src_compno as isize)).data;
+                newcomps[compno as usize].data =
+                    (*(*p_j2k.m_output_image).comps.offset(src_compno as isize)).data;
                 let fresh44 =
                     &mut (*(*p_j2k.m_output_image).comps.offset(src_compno as isize)).data;
                 *fresh44 = std::ptr::null_mut::<OPJ_INT32>();
@@ -11801,9 +11787,18 @@ fn opj_j2k_move_data_from_codec_to_output_image(
                 *fresh45 = std::ptr::null_mut::<OPJ_INT32>();
                 compno += 1;
             }
+            let old_numcomps = p_image.numcomps;
+            let old_comps = p_image.comps;
             p_image.numcomps = p_j2k.decoder().m_numcomps_to_decode;
-            opj_free(p_image.comps as *mut core::ffi::c_void);
-            p_image.comps = newcomps
+            p_image.comps = Box::into_raw(newcomps) as *mut opj_image_comp_t;
+
+            if !old_comps.is_null() {
+                let slice = std::ptr::slice_from_raw_parts_mut(
+                    old_comps as *mut opj_image_comp_t,
+                    old_numcomps as usize,
+                );
+                drop(Box::<[opj_image_comp_t]>::from_raw(slice));
+            }
         } else {
             compno = 0 as OPJ_UINT32;
             while compno < p_image.numcomps {

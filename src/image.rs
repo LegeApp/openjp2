@@ -32,8 +32,6 @@
 use super::math::*;
 use super::openjpeg::*;
 
-use super::malloc::*;
-
 impl Default for opj_image_comp {
     fn default() -> Self {
         Self {
@@ -521,29 +519,36 @@ impl opj_image {
     }
 
     pub fn clear_comps(&mut self) {
-        unsafe {
-            if let Some(comps) = self.comps() {
-                /* image components */
-                for comp in comps {
-                    if !comp.data.is_null() {
-                        opj_image_data_free(comp.data as *mut core::ffi::c_void);
-                    }
-                }
-                opj_free(self.comps as *mut core::ffi::c_void);
-                self.comps = std::ptr::null_mut();
-                self.numcomps = 0;
-            }
+        if self.comps.is_null() {
+            return;
         }
+        let num = self.numcomps as usize;
+        unsafe {
+            let comps = std::slice::from_raw_parts_mut(self.comps, num);
+            /* image components */
+            for comp in comps.iter_mut() {
+                if !comp.data.is_null() {
+                    opj_image_data_free(comp.data as *mut core::ffi::c_void);
+                    comp.data = std::ptr::null_mut();
+                }
+            }
+            let slice = std::ptr::slice_from_raw_parts_mut(self.comps, num);
+            drop(Box::<[opj_image_comp_t]>::from_raw(slice));
+        }
+        self.comps = std::ptr::null_mut();
+        self.numcomps = 0;
     }
 
     pub fn alloc_comps(&mut self, numcomps: u32) -> bool {
         self.clear_comps();
         self.numcomps = numcomps;
-        self.comps = opj_calloc(numcomps as size_t, core::mem::size_of::<opj_image_comp_t>())
-            as *mut opj_image_comp_t;
-        if self.comps.is_null() {
-            return false;
+        if numcomps == 0 {
+            self.comps = std::ptr::null_mut();
+            return true;
         }
+        let boxed: Box<[opj_image_comp_t]> =
+            vec![opj_image_comp_t::default(); numcomps as usize].into_boxed_slice();
+        self.comps = Box::into_raw(boxed) as *mut opj_image_comp_t;
         true
     }
 
