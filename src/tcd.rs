@@ -2808,13 +2808,9 @@ fn opj_tcd_mct_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
             if (*p_tcd.tcp).m_mct_coding_matrix.is_empty() {
                 return 1i32;
             }
-            l_data = opj_malloc(
-                (p_tcd.tcd_image.tiles.numcomps as usize)
-                    .wrapping_mul(core::mem::size_of::<*mut OPJ_BYTE>()),
-            ) as *mut *mut OPJ_BYTE;
-            if l_data.is_null() {
-                return 0i32;
-            }
+            let mut l_data_vec: Vec<*mut OPJ_BYTE> =
+                vec![std::ptr::null_mut(); p_tcd.tcd_image.tiles.numcomps as usize];
+            l_data = l_data_vec.as_mut_ptr();
             i = 0 as OPJ_UINT32;
             while i < p_tcd.tcd_image.tiles.numcomps {
                 let fresh9 = &mut (*l_data.offset(i as isize));
@@ -2830,10 +2826,8 @@ fn opj_tcd_mct_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
                 (*(*p_tcd.image).comps).sgnd,
             ) == 0
             {
-                opj_free(l_data as *mut core::ffi::c_void);
                 return 0i32;
             }
-            opj_free(l_data as *mut core::ffi::c_void);
         } else if (&(*l_tcp).tccps)[0].qmfbid == 0u32 {
             opj_mct_encode_real(
                 (*p_tcd.tcd_image.tiles.comps.offset(0)).data as *mut OPJ_FLOAT32,
