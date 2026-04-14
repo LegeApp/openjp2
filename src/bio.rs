@@ -1,9 +1,7 @@
 use super::openjpeg::*;
 
-use super::malloc::*;
-
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub struct opj_bio {
     pub start: *mut OPJ_BYTE,
     pub end: *mut OPJ_BYTE,
@@ -118,12 +116,14 @@ fn opj_bio_getbit(mut bio: *mut opj_bio_t) -> OPJ_UINT32 {
 
 pub(crate) fn opj_bio_create() -> *mut opj_bio_t {
     /* && (n <= 32U)*/
-    opj_malloc(core::mem::size_of::<opj_bio_t>()) as *mut opj_bio_t
+    Box::into_raw(Box::new(opj_bio_t::default()))
 }
 
 pub(crate) fn opj_bio_destroy(mut bio: *mut opj_bio_t) {
     if !bio.is_null() {
-        opj_free(bio as *mut core::ffi::c_void);
+        unsafe {
+            drop(Box::from_raw(bio));
+        }
     };
 }
 
