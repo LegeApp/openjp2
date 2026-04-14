@@ -1,9 +1,9 @@
-use openjp2::*;
 use openjp2::openjpeg::{
     opj_create_compress, opj_destroy_codec, opj_encode, opj_end_compress, opj_image_create,
     opj_image_destroy, opj_set_default_encoder_parameters, opj_setup_encoder, opj_start_compress,
     opj_stream_create_default_file_stream, opj_stream_destroy,
 };
+use openjp2::*;
 use std::env;
 use std::ffi::CString;
 use std::mem::MaybeUninit;
@@ -119,8 +119,11 @@ fn encode_once_safe_api_and_control_drops(
 
 unsafe fn encode_once_c_api(out_path: &std::path::Path, width: u32, height: u32) {
     // Minimal RGB image through the C-API to exercise opj_* lifecycle directly.
-    let mut cmpts: [openjp2::image::opj_image_cmptparm_t; 3] =
-        [MaybeUninit::zeroed().assume_init(), MaybeUninit::zeroed().assume_init(), MaybeUninit::zeroed().assume_init()];
+    let mut cmpts: [openjp2::image::opj_image_cmptparm_t; 3] = [
+        MaybeUninit::zeroed().assume_init(),
+        MaybeUninit::zeroed().assume_init(),
+        MaybeUninit::zeroed().assume_init(),
+    ];
     for c in &mut cmpts {
         c.dx = 1;
         c.dy = 1;
@@ -132,7 +135,11 @@ unsafe fn encode_once_c_api(out_path: &std::path::Path, width: u32, height: u32)
         c.x0 = 0;
         c.y0 = 0;
     }
-    let img = opj_image_create(3, cmpts.as_mut_ptr(), openjp2::c_api_types::OPJ_COLOR_SPACE::OPJ_CLRSPC_SRGB);
+    let img = opj_image_create(
+        3,
+        cmpts.as_mut_ptr(),
+        openjp2::c_api_types::OPJ_COLOR_SPACE::OPJ_CLRSPC_SRGB,
+    );
     assert!(!img.is_null(), "opj_image_create returned null");
     (*img).x0 = 0;
     (*img).y0 = 0;
@@ -160,7 +167,10 @@ unsafe fn encode_once_c_api(out_path: &std::path::Path, width: u32, height: u32)
 
     let cpath = CString::new(out_path.to_string_lossy().as_bytes()).unwrap();
     let stream = opj_stream_create_default_file_stream(cpath.as_ptr(), 0);
-    assert!(!stream.is_null(), "opj_stream_create_default_file_stream returned null");
+    assert!(
+        !stream.is_null(),
+        "opj_stream_create_default_file_stream returned null"
+    );
 
     assert_ne!(opj_start_compress(codec, img, stream), 0);
     assert_ne!(opj_encode(codec, stream), 0);
@@ -246,10 +256,15 @@ fn smoke_teardown_which_drop_crashes_safe_api() {
 
     match variant.as_str() {
         "baseline" => encode_once_safe_api(outfile.path(), 64, 64),
-        "forget_codec" => encode_once_safe_api_and_control_drops(outfile.path(), 64, 64, true, false, false),
-        "forget_stream" => encode_once_safe_api_and_control_drops(outfile.path(), 64, 64, false, true, false),
-        "forget_image" => encode_once_safe_api_and_control_drops(outfile.path(), 64, 64, false, false, true),
+        "forget_codec" => {
+            encode_once_safe_api_and_control_drops(outfile.path(), 64, 64, true, false, false)
+        }
+        "forget_stream" => {
+            encode_once_safe_api_and_control_drops(outfile.path(), 64, 64, false, true, false)
+        }
+        "forget_image" => {
+            encode_once_safe_api_and_control_drops(outfile.path(), 64, 64, false, false, true)
+        }
         other => panic!("Unknown OPENJP2_DROP_PROBE variant: {other}"),
     }
 }
-

@@ -1,9 +1,7 @@
+use openjp2::openjpeg::{opj_set_default_decoder_parameters, opj_set_default_encoder_parameters};
+#[cfg(feature = "profiler")]
+use openjp2::profiler; // profiling access
 use openjp2::*;
-use openjp2::openjpeg::{
-    opj_set_default_encoder_parameters,
-    opj_set_default_decoder_parameters,
-};
-#[cfg(feature = "profiler")] use openjp2::profiler; // profiling access
 use std::ffi::{c_char, c_void, CStr};
 use std::path::Path;
 use std::process::Command;
@@ -118,7 +116,10 @@ The test updates this file **automatically** when timings or `git` HEAD change (
     }
 
     if let Err(e) = std::fs::write(path, body) {
-        eprintln!("[roundtrip] failed to write {}: {}", ROUNDTRIP_TIMING_DOC, e);
+        eprintln!(
+            "[roundtrip] failed to write {}: {}",
+            ROUNDTRIP_TIMING_DOC, e
+        );
     } else if std::env::var("ROUNDTRIP_TIMING_QUIET").ok().as_deref() != Some("1") {
         eprintln!(
             "[roundtrip] updated docs/ROUNDTRIP_TIMING.md ({}, commit {})",
@@ -163,10 +164,14 @@ fn assert_decoded_images_equal(a: &opj_image, b: &opj_image) {
 
 extern "C" fn log_info(_msg: *const c_char, _data: *mut c_void) {}
 extern "C" fn log_warn(msg: *const c_char, _data: *mut c_void) {
-    unsafe { eprintln!("[WARN] {}", CStr::from_ptr(msg).to_string_lossy()); }
+    unsafe {
+        eprintln!("[WARN] {}", CStr::from_ptr(msg).to_string_lossy());
+    }
 }
 extern "C" fn log_error(msg: *const c_char, _data: *mut c_void) {
-    unsafe { eprintln!("[ERROR] {}", CStr::from_ptr(msg).to_string_lossy()); }
+    unsafe {
+        eprintln!("[ERROR] {}", CStr::from_ptr(msg).to_string_lossy());
+    }
 }
 
 /// Large real-world JP2 fixture: decode → lossless re-encode → decode, then compare to a fresh decode
@@ -193,7 +198,11 @@ fn encode_decode_roundtrip() {
         unsafe { opj_set_default_decoder_parameters(&mut dec_params) };
         assert_ne!(dec_codec.setup_decoder(&mut dec_params), 0);
         let mut image = dec_codec.read_header(&mut stream).expect("read_header");
-        assert_ne!(dec_codec.decode(&mut stream, &mut image), 0, "decode failed");
+        assert_ne!(
+            dec_codec.decode(&mut stream, &mut image),
+            0,
+            "decode failed"
+        );
         assert_ne!(dec_codec.end_decompress(&mut stream), 0);
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         (image, ms)
@@ -217,7 +226,10 @@ fn encode_decode_roundtrip() {
     enc_params.irreversible = 0;
     /* Match `encode_rgb8_to_jp2_vec` lossless path. */
     enc_params.cp_disto_alloc = 1;
-    assert_ne!(codec.setup_encoder(&mut enc_params, &mut image_for_encode), 0);
+    assert_ne!(
+        codec.setup_encoder(&mut enc_params, &mut image_for_encode),
+        0
+    );
     assert_ne!(
         codec.start_compress(&mut image_for_encode, &mut enc_stream),
         0
@@ -332,7 +344,10 @@ fn encode_decode_roundtrip_tiny_8x8() {
 fn decode_existing_jp2_full_file() {
     use std::path::Path;
     let path = Path::new("tests/test1.jp2");
-    if !path.exists() { eprintln!("test1.jp2 not found, skipping full-file decode test"); return; }
+    if !path.exists() {
+        eprintln!("test1.jp2 not found, skipping full-file decode test");
+        return;
+    }
 
     // Create stream & decoder
     let mut stream = Stream::new_file(path, 1 << 20, true).expect("open stream");
@@ -344,15 +359,26 @@ fn decode_existing_jp2_full_file() {
     unsafe { opj_set_default_decoder_parameters(&mut dec_params) };
     assert_ne!(dec_codec.setup_decoder(&mut dec_params), 0);
     let mut image = dec_codec.read_header(&mut stream).expect("read_header");
-    assert_ne!(dec_codec.decode(&mut stream, &mut image), 0, "decode failed");
+    assert_ne!(
+        dec_codec.decode(&mut stream, &mut image),
+        0,
+        "decode failed"
+    );
     assert_ne!(dec_codec.end_decompress(&mut stream), 0);
 
     assert!(image.numcomps > 0, "no components decoded");
-    let w = image.x1 - image.x0; let h = image.y1 - image.y0; assert!(w > 0 && h > 0, "invalid dimensions");
-    eprintln!("Decoded test1.jp2: {} comps, dims {}x{}", image.numcomps, w, h);
+    let w = image.x1 - image.x0;
+    let h = image.y1 - image.y0;
+    assert!(w > 0 && h > 0, "invalid dimensions");
+    eprintln!(
+        "Decoded test1.jp2: {} comps, dims {}x{}",
+        image.numcomps, w, h
+    );
 
-    #[cfg(feature = "profiler")] {
-        if std::env::var("OPENJP2_PROFILER").ok().as_deref() == Some("1") { profiler::print_report(); }
+    #[cfg(feature = "profiler")]
+    {
+        if std::env::var("OPENJP2_PROFILER").ok().as_deref() == Some("1") {
+            profiler::print_report();
+        }
     }
 }
-

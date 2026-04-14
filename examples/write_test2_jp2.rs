@@ -20,5 +20,9 @@ fn main() {
         std::fs::create_dir_all(dir).ok();
     }
     std::fs::write(&path, &bytes).expect("write tests/test2.jp2");
-    eprintln!("Wrote {} ({} bytes). Replace with your large Arcadian/test corpus file if desired.", path.display(), bytes.len());
+    eprintln!(
+        "Wrote {} ({} bytes). Replace with your large Arcadian/test corpus file if desired.",
+        path.display(),
+        bytes.len()
+    );
 }
