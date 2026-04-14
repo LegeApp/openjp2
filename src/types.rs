@@ -793,10 +793,9 @@ pub(crate) struct opj_cp {
     pub ppm_previous: OPJ_INT32,
     /// One `opj_tcp` per tile (`tw * th`), owned; freed in `opj_j2k_cp_destroy`.
     pub tcps: alloc::vec::Vec<opj_tcp>,
-    pub m_specific_param: C2RustUnnamed_0,
+    pub m_specific_param: CpSpecificParam,
     pub strict: OPJ_BOOL,
     pub ppm: bool,
-    pub m_is_decoder: bool,
     pub allow_different_bit_depth_sign: bool,
 }
 
@@ -822,21 +821,58 @@ impl Default for opj_cp {
             ppm_store: 0,
             ppm_previous: 0,
             tcps: alloc::vec::Vec::new(),
-            m_specific_param: unsafe { std::mem::zeroed() },
+            m_specific_param: CpSpecificParam::Decoder(opj_decoding_param {
+                m_reduce: 0,
+                m_layer: 0,
+            }),
             strict: 0,
             ppm: false,
-            m_is_decoder: false,
             allow_different_bit_depth_sign: false,
         }
     }
 }
 pub(crate) type opj_cp_t = opj_cp;
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) union C2RustUnnamed_0 {
-    pub m_dec: opj_decoding_param_t,
-    pub m_enc: opj_encoding_param_t,
+/// Encoder/decoder-specific coding parameters (replaces the old `C2RustUnnamed_0` union).
+#[derive(Clone)]
+pub(crate) enum CpSpecificParam {
+    Encoder(opj_encoding_param),
+    Decoder(opj_decoding_param),
+}
+
+impl CpSpecificParam {
+    #[inline]
+    pub fn enc(&self) -> &opj_encoding_param {
+        match self {
+            CpSpecificParam::Encoder(e) => e,
+            CpSpecificParam::Decoder(_) => panic!("CpSpecificParam::enc() called on Decoder"),
+        }
+    }
+    #[inline]
+    pub fn enc_mut(&mut self) -> &mut opj_encoding_param {
+        match self {
+            CpSpecificParam::Encoder(e) => e,
+            CpSpecificParam::Decoder(_) => panic!("CpSpecificParam::enc_mut() called on Decoder"),
+        }
+    }
+    #[inline]
+    pub fn dec(&self) -> &opj_decoding_param {
+        match self {
+            CpSpecificParam::Decoder(d) => d,
+            CpSpecificParam::Encoder(_) => panic!("CpSpecificParam::dec() called on Encoder"),
+        }
+    }
+    #[inline]
+    pub fn dec_mut(&mut self) -> &mut opj_decoding_param {
+        match self {
+            CpSpecificParam::Decoder(d) => d,
+            CpSpecificParam::Encoder(_) => panic!("CpSpecificParam::dec_mut() called on Encoder"),
+        }
+    }
+    #[inline]
+    pub fn is_decoder(&self) -> bool {
+        matches!(self, CpSpecificParam::Decoder(_))
+    }
 }
 
 /**
@@ -853,16 +889,31 @@ pub(crate) enum J2K_QUALITY_LAYER_ALLOCATION_STRATEGY {
     FIXED_LAYER = 2,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 pub(crate) struct opj_encoding_param {
     pub m_max_comp_size: OPJ_UINT32,
     pub m_tp_pos: OPJ_INT32,
-    pub m_matrice: *mut OPJ_INT32,
+    /// Fixed-layer quality allocation matrix (owned). Empty when not using FIXED_LAYER strategy.
+    pub m_matrice: alloc::vec::Vec<OPJ_INT32>,
     pub m_tp_flag: OPJ_BYTE,
     pub m_quality_layer_alloc_strategy: J2K_QUALITY_LAYER_ALLOCATION_STRATEGY,
     pub m_tp_on: bool,
 }
 pub(crate) type opj_encoding_param_t = opj_encoding_param;
+
+impl Default for opj_encoding_param {
+    fn default() -> Self {
+        Self {
+            m_max_comp_size: 0,
+            m_tp_pos: 0,
+            m_matrice: alloc::vec::Vec::new(),
+            m_tp_flag: 0,
+            m_quality_layer_alloc_strategy:
+                J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::RATE_DISTORTION_RATIO,
+            m_tp_on: false,
+        }
+    }
+}
 
 #[derive(Copy, Clone)]
 pub(crate) struct opj_decoding_param {

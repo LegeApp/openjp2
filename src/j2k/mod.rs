@@ -940,7 +940,7 @@ fn opj_j2k_get_num_tp(
         /* get the progression order as a character string */
         let prog = opj_j2k_convert_progression_order((*tcp).prg);
         assert!(prog != ProgressionOrder::Unknown);
-        if (*cp).m_specific_param.m_enc.m_tp_on {
+        if (*cp).m_specific_param.enc().m_tp_on {
             for step in prog.get_order() {
                 match step {
                     ProgressionStep::Component => {
@@ -966,8 +966,8 @@ fn opj_j2k_get_num_tp(
                     ProgressionStep::Unknown => {}
                 }
                 /* would we split here ? */
-                if (*cp).m_specific_param.m_enc.m_tp_flag == *step as u8 {
-                    (*cp).m_specific_param.m_enc.m_tp_pos = i;
+                if (*cp).m_specific_param.enc().m_tp_flag == *step as u8 {
+                    (*cp).m_specific_param.enc_mut().m_tp_pos = i;
                     break;
                 }
             }
@@ -1491,7 +1491,7 @@ fn opj_j2k_read_siz(
             }
             /* USE_JPWL */
             (*l_img_comp).resno_decoded = 0 as OPJ_UINT32; /* number of resolution decoded */
-            (*l_img_comp).factor = (*l_cp).m_specific_param.m_dec.m_reduce; /* reducing factor per component */
+            (*l_img_comp).factor = (*l_cp).m_specific_param.dec().m_reduce; /* reducing factor per component */
             l_img_comp = l_img_comp.offset(1);
             i += 1;
         }
@@ -1833,8 +1833,8 @@ fn opj_j2k_read_cod(
             return 0i32;
         }
         /* If user didn't set a number layer to decode take the max specify in the codestream. */
-        if (*l_cp).m_specific_param.m_dec.m_layer != 0 {
-            (*l_tcp).num_layers_to_decode = (*l_cp).m_specific_param.m_dec.m_layer
+        if (*l_cp).m_specific_param.dec().m_layer != 0 {
+            (*l_tcp).num_layers_to_decode = (*l_cp).m_specific_param.dec().m_layer
         } else {
             (*l_tcp).num_layers_to_decode = (*l_tcp).numlayers
         } /* SGcod (C) */
@@ -4611,7 +4611,7 @@ fn opj_j2k_update_rates(
         l_size_pixel = (*l_image).numcomps.wrapping_mul((*(*l_image).comps).prec);
         l_sot_remove = opj_stream_tell(p_stream) as OPJ_FLOAT32
             / (*l_cp).th.wrapping_mul((*l_cp).tw) as OPJ_FLOAT32;
-        if (*l_cp).m_specific_param.m_enc.m_tp_on {
+        if (*l_cp).m_specific_param.enc().m_tp_on {
             l_tp_stride_func = Some(opj_j2k_get_tp_stride as fn(_: *mut opj_tcp_t) -> OPJ_FLOAT32)
         } else {
             l_tp_stride_func =
@@ -6011,8 +6011,8 @@ fn opj_j2k_read_cpf(
 /* J2K / JPT decoder interface                                             */
 /* ----------------------------------------------------------------------- */
 pub(crate) fn opj_j2k_setup_decoder(mut j2k: &mut opj_j2k, mut parameters: &mut opj_dparameters_t) {
-    j2k.m_cp.m_specific_param.m_dec.m_layer = parameters.cp_layer;
-    j2k.m_cp.m_specific_param.m_dec.m_reduce = parameters.cp_reduce;
+    j2k.m_cp.m_specific_param.dec_mut().m_layer = parameters.cp_layer;
+    j2k.m_cp.m_specific_param.dec_mut().m_reduce = parameters.cp_reduce;
     j2k.dump_state = parameters.flags & 0x2u32
 }
 
@@ -6032,7 +6032,7 @@ pub(crate) fn opj_j2k_set_threads(
 /* ----------------------------------------------------------------------- */
 pub(crate) fn opj_j2k_create_compress() -> Option<opj_j2k> {
     let mut l_j2k = opj_j2k::new(0);
-    l_j2k.m_cp.m_is_decoder = false;
+    l_j2k.m_cp.m_specific_param = CpSpecificParam::Encoder(opj_encoding_param::default());
     {
         let enc = l_j2k.encoder();
         enc.m_header_tile_data.resize(1000usize, 0);
@@ -7151,39 +7151,26 @@ pub(crate) fn opj_j2k_setup_encoder(
         /*
         copy user encoding parameters
         */
-        (*cp).m_specific_param.m_enc.m_max_comp_size = parameters.max_comp_size as OPJ_UINT32;
+        (*cp).m_specific_param.enc_mut().m_max_comp_size = parameters.max_comp_size as OPJ_UINT32;
         (*cp).rsiz = parameters.rsiz;
 
         if parameters.cp_fixed_alloc != 0 {
-            (*cp).m_specific_param.m_enc.m_quality_layer_alloc_strategy =
+            (*cp).m_specific_param.enc_mut().m_quality_layer_alloc_strategy =
                 J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::FIXED_LAYER;
         } else if parameters.cp_fixed_quality != 0 {
-            (*cp).m_specific_param.m_enc.m_quality_layer_alloc_strategy =
+            (*cp).m_specific_param.enc_mut().m_quality_layer_alloc_strategy =
                 J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::FIXED_DISTORTION_RATIO;
         } else {
-            (*cp).m_specific_param.m_enc.m_quality_layer_alloc_strategy =
+            (*cp).m_specific_param.enc_mut().m_quality_layer_alloc_strategy =
                 J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::RATE_DISTORTION_RATIO;
         }
 
         if parameters.cp_fixed_alloc != 0 {
-            let mut array_size = (parameters.tcp_numlayers as size_t)
-                .wrapping_mul(parameters.numresolution as size_t)
-                .wrapping_mul(3)
-                .wrapping_mul(core::mem::size_of::<OPJ_INT32>());
-            (*cp).m_specific_param.m_enc.m_matrice = opj_malloc(array_size) as *mut OPJ_INT32;
-            if (*cp).m_specific_param.m_enc.m_matrice.is_null() {
-                event_msg!(
-                    p_manager,
-                    EVT_ERROR,
-                    "Not enough memory to allocate copy of user encoding parameters matrix \n",
-                );
-                return 0i32;
-            }
-            memcpy(
-                (*cp).m_specific_param.m_enc.m_matrice as *mut core::ffi::c_void,
-                parameters.cp_matrice as *const core::ffi::c_void,
-                array_size,
-            );
+            let n_elems = (parameters.tcp_numlayers as usize)
+                .wrapping_mul(parameters.numresolution as usize)
+                .wrapping_mul(3);
+            (*cp).m_specific_param.enc_mut().m_matrice =
+                core::slice::from_raw_parts(parameters.cp_matrice, n_elems).to_vec();
         }
         /* tiles */
         (*cp).tdx = parameters.cp_tdx as OPJ_UINT32;
@@ -7229,8 +7216,8 @@ pub(crate) fn opj_j2k_setup_encoder(
             (*cp).tdy = image.y1.wrapping_sub((*cp).ty0)
         }
         if parameters.tp_on != 0 {
-            (*cp).m_specific_param.m_enc.m_tp_flag = parameters.tp_flag as OPJ_BYTE;
-            (*cp).m_specific_param.m_enc.m_tp_on = true;
+            (*cp).m_specific_param.enc_mut().m_tp_flag = parameters.tp_flag as OPJ_BYTE;
+            (*cp).m_specific_param.enc_mut().m_tp_on = true;
         }
         /* USE_JPWL */
         /* initialize the multiple tiles */
@@ -7242,7 +7229,7 @@ pub(crate) fn opj_j2k_setup_encoder(
         tileno = 0 as OPJ_UINT32;
         while tileno < (*cp).tw.wrapping_mul((*cp).th) {
             let mut tcp: *mut opj_tcp_t = &mut (&mut (*cp).tcps)[tileno as usize] as *mut opj_tcp_t;
-            let fixed_distoratio = (*cp).m_specific_param.m_enc.m_quality_layer_alloc_strategy
+            let fixed_distoratio = (*cp).m_specific_param.enc().m_quality_layer_alloc_strategy
                 == J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::FIXED_DISTORTION_RATIO;
             (*tcp).numlayers = parameters.tcp_numlayers as OPJ_UINT32;
 
@@ -8739,7 +8726,7 @@ fn opj_j2k_cp_destroy(mut p_cp: *mut opj_cp_t) {
             eprintln!(
                 "[openjp2] drop opj_j2k: cp_destroy p_cp={:p} is_decoder={} tw={} th={} tcps={:p}",
                 p_cp,
-                (*p_cp).m_is_decoder,
+                (*p_cp).m_specific_param.is_decoder(),
                 (*p_cp).tw,
                 (*p_cp).th,
                 (*p_cp).tcps.as_ptr()
@@ -8793,15 +8780,15 @@ fn opj_j2k_cp_destroy(mut p_cp: *mut opj_cp_t) {
             );
         }
         (*p_cp).comment = None;
-        if !(*p_cp).m_is_decoder {
+        if !(*p_cp).m_specific_param.is_decoder() {
             if trace {
                 eprintln!(
-                    "[openjp2] drop opj_j2k: cp_destroy free m_matrice={:p}",
-                    (*p_cp).m_specific_param.m_enc.m_matrice
+                    "[openjp2] drop opj_j2k: cp_destroy drop m_matrice len={}",
+                    (*p_cp).m_specific_param.enc().m_matrice.len()
                 );
             }
-            opj_free((*p_cp).m_specific_param.m_enc.m_matrice as *mut core::ffi::c_void);
-            (*p_cp).m_specific_param.m_enc.m_matrice = std::ptr::null_mut::<OPJ_INT32>()
+            // Vec<OPJ_INT32> drops automatically; clear for trace visibility
+            (*p_cp).m_specific_param.enc_mut().m_matrice.clear();
         };
     }
 }
@@ -9793,7 +9780,7 @@ pub(crate) fn opj_j2k_set_decode_area(
         it_comp = 0 as OPJ_UINT32;
         while it_comp < p_image.numcomps {
             (*p_image.comps.offset(it_comp as isize)).factor =
-                p_j2k.m_cp.m_specific_param.m_dec.m_reduce;
+                p_j2k.m_cp.m_specific_param.dec().m_reduce;
             it_comp += 1;
         }
         if p_start_x == 0 && p_start_y == 0 && p_end_x == 0 && p_end_y == 0 {
@@ -9992,7 +9979,7 @@ impl opj_j2k {
 
 pub(crate) fn opj_j2k_create_decompress() -> Option<opj_j2k> {
     let mut l_j2k = opj_j2k::new(1);
-    l_j2k.m_cp.m_is_decoder = true;
+    // m_cp already defaults to CpSpecificParam::Decoder
     /* in the absence of JP2 boxes, consider different bit depth / sign */
     /* per component is allowed */
     l_j2k.m_cp.allow_different_bit_depth_sign = true;
@@ -10248,10 +10235,10 @@ fn opj_j2k_read_SPCod_SPCoc(
         }
         l_current_ptr = l_current_ptr.offset(1);
         /* If user wants to remove more resolutions than the codestream contains, return error */
-        if (*l_cp).m_specific_param.m_dec.m_reduce >= (*l_tccp).numresolutions {
+        if (*l_cp).m_specific_param.dec().m_reduce >= (*l_tccp).numresolutions {
             event_msg!(p_manager, EVT_ERROR,
                       "Error decoding component %d.\nThe number of resolutions to remove (%d) is greater or equal than the number of resolutions of this component (%d)\nModify the cp_reduce parameter.\n\n", compno,
-                      (*l_cp).m_specific_param.m_dec.m_reduce,
+                      (*l_cp).m_specific_param.dec().m_reduce,
                       (*l_tccp).numresolutions);
             p_j2k.decoder().m_state |= J2KState::ERR;
             return 0i32;
@@ -11803,11 +11790,11 @@ pub(crate) fn opj_j2k_decode(
         /* and finally opj_decode_image() without manual setting of comps[].factor */
         /* We could potentially always execute it, if we don't allow people to do */
         /* opj_read_header(), modify x0,y0,x1,y1 of returned image an call opj_decode_image() */
-        if p_j2k.m_cp.m_specific_param.m_dec.m_reduce > 0u32
+        if p_j2k.m_cp.m_specific_param.dec().m_reduce > 0u32
             && !p_j2k.m_private_image.is_null()
             && (*p_j2k.m_private_image).numcomps > 0u32
             && (*(*p_j2k.m_private_image).comps.offset(0)).factor
-                == p_j2k.m_cp.m_specific_param.m_dec.m_reduce
+                == p_j2k.m_cp.m_specific_param.dec().m_reduce
             && p_image.numcomps > 0u32
             && (*p_image.comps.offset(0)).factor == 0u32
             && (*p_image.comps.offset(0)).data.is_null()
@@ -11818,7 +11805,7 @@ pub(crate) fn opj_j2k_decode(
             it_comp = 0 as OPJ_UINT32;
             while it_comp < p_image.numcomps {
                 (*p_image.comps.offset(it_comp as isize)).factor =
-                    p_j2k.m_cp.m_specific_param.m_dec.m_reduce;
+                    p_j2k.m_cp.m_specific_param.dec().m_reduce;
                 it_comp += 1;
             }
             if opj_j2k_update_image_dimensions(p_image, p_manager) == 0 {
@@ -11983,7 +11970,7 @@ pub(crate) fn opj_j2k_set_decoded_resolution_factor(
 ) -> OPJ_BOOL {
     unsafe {
         let mut it_comp: OPJ_UINT32 = 0;
-        p_j2k.m_cp.m_specific_param.m_dec.m_reduce = res_factor;
+        p_j2k.m_cp.m_specific_param.dec_mut().m_reduce = res_factor;
         if !p_j2k.m_private_image.is_null()
             && !(*p_j2k.m_private_image).comps.is_null()
             && p_j2k.decoder().m_default_tcp.is_some()

@@ -155,7 +155,7 @@ pub(crate) fn opj_t2_encode_packets(
         } else {
             1i32
         } as OPJ_UINT32;
-        let mut l_max_comp = if (*l_cp).m_specific_param.m_enc.m_max_comp_size > 0u32 {
+        let mut l_max_comp = if (*l_cp).m_specific_param.enc().m_max_comp_size > 0u32 {
             (*l_image).numcomps
         } else {
             1u32
@@ -214,8 +214,8 @@ pub(crate) fn opj_t2_encode_packets(
                                 as OPJ_UINT32
                         }
                     }
-                    if (*l_cp).m_specific_param.m_enc.m_max_comp_size != 0
-                        && l_comp_len > (*l_cp).m_specific_param.m_enc.m_max_comp_size
+                    if (*l_cp).m_specific_param.enc().m_max_comp_size != 0
+                        && l_comp_len > (*l_cp).m_specific_param.enc().m_max_comp_size
                     {
                         opj_pi_destroy(l_pi, l_nb_pocs);
                         return 0i32;
@@ -286,7 +286,7 @@ pub(crate) fn opj_t2_encode_packets(
                             if (*cstr_info).packno == 0 {
                                 (*info_PK).start_pos = ((*info_TL).end_header + 1i32) as OPJ_OFF_T
                             } else {
-                                (*info_PK).start_pos = if ((*l_cp).m_specific_param.m_enc.m_tp_on
+                                (*info_PK).start_pos = if ((*l_cp).m_specific_param.enc().m_tp_on
                                     || (*l_tcp).POC)
                                     && (*info_PK).start_pos != 0
                                 {

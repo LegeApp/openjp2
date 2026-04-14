@@ -234,12 +234,12 @@ fn opj_tcd_makelayer_fixed(mut tcd: &mut opj_tcd, mut layno: OPJ_UINT32, mut fin
                     k = 0 as OPJ_UINT32;
                     while k < 3u32 {
                         matrice[i as usize][j as usize][k as usize] =
-                            (*(*cp).m_specific_param.m_enc.m_matrice.offset(
+                            ((*cp).m_specific_param.enc().m_matrice[
                                 i.wrapping_mul((*tilec).numresolutions)
                                     .wrapping_mul(3u32)
                                     .wrapping_add(j.wrapping_mul(3u32))
-                                    .wrapping_add(k) as isize,
-                            ) as OPJ_FLOAT32
+                                    .wrapping_add(k) as usize
+                            ] as OPJ_FLOAT32
                                 * ((*(*(*tcd).image).comps.offset(compno as isize)).prec
                                     as core::ffi::c_double
                                     / 16.0f64) as OPJ_FLOAT32)
@@ -535,10 +535,10 @@ fn opj_tcd_rateallocate(
             -r xx,yy,zz,0   (m_quality_layer_alloc_strategy == RATE_DISTORTION_RATIO and rates == NULL)
             -q xx,yy,zz,0   (m_quality_layer_alloc_strategy == FIXED_DISTORTION_RATIO and distoratio == NULL)
             ==> possible to have some lossy layers and the last layer for sure lossless */
-            if (*cp).m_specific_param.m_enc.m_quality_layer_alloc_strategy
+            if (*cp).m_specific_param.enc().m_quality_layer_alloc_strategy
                 == J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::RATE_DISTORTION_RATIO
                 && (*tcd_tcp).rates[layno as usize] > 0.0f32
-                || (*cp).m_specific_param.m_enc.m_quality_layer_alloc_strategy
+                || (*cp).m_specific_param.enc().m_quality_layer_alloc_strategy
                     == J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::FIXED_DISTORTION_RATIO
                     && (*tcd_tcp).distoratio[layno as usize] as core::ffi::c_double > 0.0f64
             {
@@ -564,7 +564,7 @@ fn opj_tcd_rateallocate(
 
                     let layer_allocation_is_same =
                         opj_tcd_makelayer(tcd, layno, thresh, 0 as OPJ_UINT32) && i != 0;
-                    if (*cp).m_specific_param.m_enc.m_quality_layer_alloc_strategy
+                    if (*cp).m_specific_param.enc().m_quality_layer_alloc_strategy
                         == J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::FIXED_DISTORTION_RATIO
                     {
                         if (*cp).rsiz as core::ffi::c_int >= 0x3i32
@@ -703,7 +703,11 @@ pub(crate) fn opj_tcd_init(
             return 0i32;
         }
         p_tcd.tcd_image.tiles.numcomps = (*p_image).numcomps;
-        p_tcd.tp_pos = (*p_cp).m_specific_param.m_enc.m_tp_pos;
+        p_tcd.tp_pos = if !(*p_cp).m_specific_param.is_decoder() {
+            (*p_cp).m_specific_param.enc().m_tp_pos
+        } else {
+            0
+        };
         1i32
     }
 }
@@ -885,12 +889,17 @@ pub(crate) fn opj_tcd_init_tile(
             (*l_tilec).compno = compno;
             /*fprintf(stderr, "\tTile compo border = %d,%d,%d,%d\n", l_tilec->x0, l_tilec->y0,l_tilec->x1,l_tilec->y1);*/
             (*l_tilec).numresolutions = (*l_tccp).numresolutions;
-            if (*l_tccp).numresolutions < (*l_cp).m_specific_param.m_dec.m_reduce {
+            let cp_reduce = if (*l_cp).m_specific_param.is_decoder() {
+                (*l_cp).m_specific_param.dec().m_reduce
+            } else {
+                0u32
+            };
+            if (*l_tccp).numresolutions < cp_reduce {
                 (*l_tilec).minimum_num_resolutions = 1 as OPJ_UINT32
             } else {
                 (*l_tilec).minimum_num_resolutions = (*l_tccp)
                     .numresolutions
-                    .wrapping_sub((*l_cp).m_specific_param.m_dec.m_reduce)
+                    .wrapping_sub(cp_reduce)
             }
             if isEncoder != 0 {
                 let mut l_tile_data_size: OPJ_SIZE_T = 0;
@@ -2961,12 +2970,12 @@ fn opj_tcd_rate_allocate_encode(
 
         if (*l_cp)
             .m_specific_param
-            .m_enc
+            .enc()
             .m_quality_layer_alloc_strategy
             == J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::RATE_DISTORTION_RATIO
             || (*l_cp)
                 .m_specific_param
-                .m_enc
+                .enc()
                 .m_quality_layer_alloc_strategy
                 == J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::FIXED_DISTORTION_RATIO
         {
