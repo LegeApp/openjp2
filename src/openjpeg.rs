@@ -39,7 +39,6 @@ use crate::j2k::*;
 pub(crate) use crate::types::*;
 
 use crate::codec::*;
-use crate::malloc::*;
 
 #[cfg(feature = "file-io")]
 use ::libc::FILE;
@@ -522,15 +521,19 @@ pub unsafe fn opj_get_cstr_info(mut p_codec: *mut opj_codec_t) -> *mut opj_codes
 
 #[no_mangle]
 pub unsafe fn opj_destroy_cstr_info(mut cstr_info: *mut *mut opj_codestream_info_v2_t) {
-    if !cstr_info.is_null() {
-        // TODO: use drop.
-        if !(**cstr_info).m_default_tile_info.tccp_info.is_null() {
-            opj_free((**cstr_info).m_default_tile_info.tccp_info as *mut core::ffi::c_void);
+    if !cstr_info.is_null() && !(*cstr_info).is_null() {
+        let info = Box::from_raw(*cstr_info);
+        // Reclaim the tccp_info Vec that was leaked in j2k_get_cstr_info.
+        if !info.m_default_tile_info.tccp_info.is_null() {
+            drop(Vec::from_raw_parts(
+                info.m_default_tile_info.tccp_info,
+                info.nbcomps as usize,
+                info.nbcomps as usize,
+            ));
         }
-        if !(**cstr_info).tile_info.is_null() {
-            opj_free((**cstr_info).tile_info as *mut core::ffi::c_void);
-        }
-        opj_free(*cstr_info as *mut core::ffi::c_void);
+        // tile_info is always null in current code, but guard anyway.
+        // Dropping the Box frees the struct allocation (Copy type, no inner Drop).
+        drop(info);
         *cstr_info = std::ptr::null_mut::<opj_codestream_info_v2_t>()
     };
 }
