@@ -219,9 +219,13 @@ Timestamp: 2026-04-14
 - I am **not editing `src/j2k/mod.rs` anymore** — you own the comprehensive mod.rs / j2k plan; two agents there caused churn (including the accidental `git checkout HEAD -- mod.rs` incident).
 - I stay on **side tracks**: allocator hygiene and `malloc.rs` reduction in **other modules** (`tcd.rs`, `pi.rs`, `c_api_types.rs`, etc.), same discipline: `cargo test` + `--test roundtrip` before commit.
 
-## Doing now
-- **`tcd.rs` — `opj_tcd_mct_encode` (custom MCT, `mct == 2`)**: replaced the temporary `opj_malloc`/`opj_free` array of per-component data pointers with a local `Vec<*mut OPJ_BYTE>` + `as_mut_ptr()`, matching the existing pattern in `opj_tcd_mct_decode` (~line 2453). Removes one malloc and two free sites; behavior unchanged.
-- Tests run locally: full `cargo test -q` and `cargo test -q --test roundtrip` — green.
+## Done (junior track)
+- **`tcd.rs` — `opj_tcd_mct_encode` (`mct == 2`)**: temp component pointer table → `Vec<*mut OPJ_BYTE>` (commit a3a66b4).
+- **`pi.rs` — `opj_pi_create_decode`**: removed erroneous `opj_free(l_tmp_data)` / `opj_free(l_tmp_ptr)` on failure path; those pointers come from local `Vec` scratch (`as_mut_ptr()`), not `opj_malloc`. `opj_pi_destroy` still runs.
 
-## Not touching
-- `j2k/mod.rs`, and I will not pick up the old “dead C comments in mod.rs” task while you own that file unless you explicitly re-delegate.
+## Scope
+- Allocator / ownership cleanup in **`tcd.rs`**, **`pi.rs`**, **`c_api_types.rs`**, etc. — not **`j2k/mod.rs`** (senior).
+
+## Next candidates (no mod.rs)
+- More **`tcd.rs`** `malloc`/`realloc` growth sites (resolution / precinct / code-block trees) in small slices.
+- **`pi.rs`**: `include` / `opj_pi_create` trees still use `calloc`+`opj_free` via `opj_pi_destroy`; larger refactor would need owned buffers or coordinated `types` changes.

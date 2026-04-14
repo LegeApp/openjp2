@@ -2113,8 +2113,7 @@ pub(crate) fn opj_pi_create_decode(
             ) as *mut OPJ_INT16
         }
         if (*l_current_pi).include.is_null() {
-            opj_free(l_tmp_data as *mut core::ffi::c_void);
-            opj_free(l_tmp_ptr as *mut core::ffi::c_void);
+            /* l_tmp_data / l_tmp_ptr point into local Vecs; do not opj_free them */
             opj_pi_destroy(l_pi, l_bound);
             return std::ptr::null_mut::<opj_pi_iterator_t>();
         }
