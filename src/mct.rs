@@ -212,19 +212,13 @@ pub(crate) fn opj_mct_encode_custom(
         let mut j: OPJ_UINT32 = 0;
         let mut k: OPJ_UINT32 = 0;
         let mut lNbMatCoeff = pNbComp.wrapping_mul(pNbComp);
-        let mut lCurrentData = std::ptr::null_mut::<OPJ_INT32>();
+        let mut lCurrentData: Vec<OPJ_INT32> = Vec::new();
         let mut lCurrentMatrix = std::ptr::null_mut::<OPJ_INT32>();
         let mut lData = pData as *mut *mut OPJ_INT32;
         let mut lMultiplicator = ((1i32) << 13i32) as OPJ_UINT32;
         let mut lMctPtr = std::ptr::null_mut::<OPJ_INT32>();
-        lCurrentData = opj_malloc(
-            (pNbComp.wrapping_add(lNbMatCoeff) as usize)
-                .wrapping_mul(core::mem::size_of::<OPJ_INT32>()),
-        ) as *mut OPJ_INT32;
-        if lCurrentData.is_null() {
-            return 0i32;
-        }
-        lCurrentMatrix = lCurrentData.offset(pNbComp as isize);
+        lCurrentData = vec![0; pNbComp.wrapping_add(lNbMatCoeff) as usize];
+        lCurrentMatrix = lCurrentData.as_mut_ptr().add(pNbComp as usize);
         i = 0 as OPJ_SIZE_T;
         while i < lNbMatCoeff as usize {
             let fresh0 = lMct;
@@ -237,7 +231,7 @@ pub(crate) fn opj_mct_encode_custom(
             lMctPtr = lCurrentMatrix;
             j = 0 as OPJ_UINT32;
             while j < pNbComp {
-                *lCurrentData.offset(j as isize) = **lData.offset(j as isize);
+                *lCurrentData.as_mut_ptr().add(j as usize) = **lData.offset(j as isize);
                 j += 1;
             }
             j = 0 as OPJ_UINT32;
@@ -246,7 +240,8 @@ pub(crate) fn opj_mct_encode_custom(
                 k = 0 as OPJ_UINT32;
                 while k < pNbComp {
                     let fresh1 = &mut (**lData.offset(j as isize));
-                    *fresh1 += opj_int_fix_mul(*lMctPtr, *lCurrentData.offset(k as isize));
+                    *fresh1 +=
+                        opj_int_fix_mul(*lMctPtr, *lCurrentData.as_mut_ptr().add(k as usize));
                     lMctPtr = lMctPtr.offset(1);
                     k += 1;
                 }
@@ -256,7 +251,6 @@ pub(crate) fn opj_mct_encode_custom(
             }
             i += 1;
         }
-        opj_free(lCurrentData as *mut core::ffi::c_void);
         1i32
     }
 }
