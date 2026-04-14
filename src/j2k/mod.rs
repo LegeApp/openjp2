@@ -8545,103 +8545,18 @@ pub(crate) fn j2k_destroy_cstr_index(mut p_cstr_ind: *mut opj_codestream_index_t
  */
 fn opj_j2k_tcp_destroy(mut p_tcp: *mut opj_tcp_t) {
     unsafe {
-        let trace = std::env::var_os("OPENJP2_TRACE_DROP").is_some();
         if p_tcp.is_null() {
             return;
         }
-        if trace {
-            eprintln!(
-          "[openjp2] drop opj_j2k: tcp_destroy p_tcp={:p} ppt_markers_ptr={:p} ppt_buffer={:p} tccps_ptr={:p} mct_coding={:p} mct_decoding={:p} mcc_records={:p} mct_records={:p} mct_norms={:p} m_data_ptr={:p} m_data_len={}",
-        p_tcp,
-        (*p_tcp).ppt_markers.as_ptr(),
-        (*p_tcp).ppt_buffer.as_ptr(),
-        (*p_tcp).tccps.as_ptr(),
-        (*p_tcp).m_mct_coding_matrix.as_ptr(),
-        (*p_tcp).m_mct_decoding_matrix.as_ptr(),
-        (*p_tcp).m_mcc_records.as_ptr(),
-        (*p_tcp).m_mct_records.as_ptr(),
-        (*p_tcp).mct_norms.as_ptr(),
-          (*p_tcp).m_data.as_ptr(),
-          (*p_tcp).m_data.len()
-      );
-        }
-        if trace {
-            eprintln!(
-                "[openjp2] drop opj_j2k: tcp_destroy clear ppt_markers len={}",
-                (*p_tcp).ppt_markers.len()
-            );
-        }
-        // `ppt_markers` owns its payload Vecs; dropping/clearing the outer Vec is sufficient.
-        (*p_tcp).ppt_markers.clear();
-        /* ppt_buffer is owned Vec and cleared below */
-        if trace {
-            eprintln!(
-                "[openjp2] drop opj_j2k: tcp_destroy clear tccps len={}",
-                (*p_tcp).tccps.len()
-            );
-        }
-        (*p_tcp).tccps.clear();
-        if trace {
-            eprintln!(
-                "[openjp2] drop opj_j2k: tcp_destroy clear ppt_buffer len={}",
-                (*p_tcp).ppt_buffer.len()
-            );
-        }
-        (*p_tcp).ppt_buffer.clear();
-        (*p_tcp).ppt_data = std::ptr::null_mut::<OPJ_BYTE>();
-        (*p_tcp).ppt_data_size = 0u32;
-        (*p_tcp).ppt_len = 0u32;
-
-        if trace {
-            eprintln!(
-                "[openjp2] drop opj_j2k: tcp_destroy clear m_mct_coding_matrix len={}",
-                (*p_tcp).m_mct_coding_matrix.len()
-            );
-            eprintln!(
-                "[openjp2] drop opj_j2k: tcp_destroy clear m_mct_decoding_matrix len={}",
-                (*p_tcp).m_mct_decoding_matrix.len()
-            );
-            eprintln!(
-                "[openjp2] drop opj_j2k: tcp_destroy clear mct_norms len={}",
-                (*p_tcp).mct_norms.len()
-            );
-        }
-        (*p_tcp).m_mct_coding_matrix.clear();
-        (*p_tcp).m_mct_decoding_matrix.clear();
-        (*p_tcp).mct_norms.clear();
-
-        if !(*p_tcp).m_mct_records.is_empty() {
-            if trace {
-                eprintln!(
-                    "[openjp2] drop opj_j2k: tcp_destroy clear m_mct_records len={}",
-                    (*p_tcp).m_mct_records.len()
-                );
-            }
-            (*p_tcp).m_mct_records.clear();
-        }
-
-        if trace {
-            eprintln!(
-                "[openjp2] drop opj_j2k: tcp_destroy clear m_mcc_records len={}",
-                (*p_tcp).m_mcc_records.len()
-            );
-        }
-        (*p_tcp).m_mcc_records.clear();
-        (*p_tcp).m_nb_max_mcc_records = 0 as OPJ_UINT32;
-        (*p_tcp).m_nb_mcc_records = 0 as OPJ_UINT32;
-        opj_j2k_tcp_data_destroy(p_tcp);
+        // All fields of opj_tcp are owned types (Vecs, arrays, scalars).
+        // Assigning default() drops the old value (including all Vec allocations)
+        // and resets the struct to a clean state.
+        *p_tcp = opj_tcp::default();
     }
 }
-/* *
- * Destroys the data inside a tile coding parameter structure.
- *
- * @param       p_tcp           the tile coding parameter which contain data to destroy.
- */
 fn opj_j2k_tcp_data_destroy(mut p_tcp: *mut opj_tcp_t) {
     unsafe {
-        if !(*p_tcp).m_data.is_empty() {
-            (*p_tcp).m_data.clear();
-        }
+        (*p_tcp).m_data.clear();
         (*p_tcp).m_data_size = 0 as OPJ_UINT32;
     }
 }
