@@ -37,7 +37,9 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-use std::io::{BufReader, BufWriter, Error as IoError, Read, Seek, SeekFrom, Write};
+use std::io::{
+  BufReader, BufWriter, Cursor, Error as IoError, Read, Seek, SeekFrom, Write,
+};
 
 #[cfg(feature = "file-io")]
 use std::{fs::File, path::Path};
@@ -202,6 +204,8 @@ impl Seek for CustomStream {
 pub(crate) enum StreamInner {
   Reader(BufReader<Box<dyn ReadSeek>>),
   Writer(BufWriter<Box<dyn WriteSeek>>),
+  MemReader(BufReader<Cursor<Vec<u8>>>),
+  MemWriter(BufWriter<Cursor<Vec<u8>>>),
   CustomReader(BufReader<CustomStream>),
   CustomWriter(BufWriter<CustomStream>),
 }
@@ -213,6 +217,14 @@ impl StreamInner {
 
   pub fn new_writer<R: Write + Seek + 'static>(capacity: usize, writer: R) -> Self {
     Self::Writer(BufWriter::with_capacity(capacity, Box::new(writer)))
+  }
+
+  pub fn new_mem_reader(capacity: usize, bytes: Vec<u8>) -> Self {
+    Self::MemReader(BufReader::with_capacity(capacity, Cursor::new(bytes)))
+  }
+
+  pub fn new_mem_writer(capacity: usize) -> Self {
+    Self::MemWriter(BufWriter::with_capacity(capacity, Cursor::new(Vec::new())))
   }
 
   pub fn new_custom_reader(capacity: usize, reader: CustomStream) -> Self {
@@ -230,6 +242,11 @@ impl StreamInner {
         writer.seek(SeekFrom::Current(offset))?;
         Ok(())
       }
+      StreamInner::MemReader(reader) => reader.seek_relative(offset),
+      StreamInner::MemWriter(writer) => {
+        writer.seek(SeekFrom::Current(offset))?;
+        Ok(())
+      }
       StreamInner::CustomReader(reader) => reader.seek_relative(offset),
       StreamInner::CustomWriter(writer) => {
         writer.seek(SeekFrom::Current(offset))?;
@@ -242,6 +259,8 @@ impl StreamInner {
     match self {
       StreamInner::Reader(_) => true,
       StreamInner::Writer(_) => true,
+      StreamInner::MemReader(_) => true,
+      StreamInner::MemWriter(_) => true,
       StreamInner::CustomReader(b) => b.get_ref().has_seek(),
       StreamInner::CustomWriter(b) => b.get_ref().has_seek(),
     }
@@ -252,6 +271,7 @@ impl Read for StreamInner {
   fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
     match self {
       StreamInner::Reader(reader) => reader.read(buf),
+      StreamInner::MemReader(reader) => reader.read(buf),
       StreamInner::CustomReader(reader) => reader.read(buf),
       _ => Err(IoError::other("Can't read from output stream.")),
     }
@@ -262,6 +282,7 @@ impl Write for StreamInner {
   fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
     match self {
       StreamInner::Writer(writer) => writer.write(buf),
+      StreamInner::MemWriter(writer) => writer.write(buf),
       StreamInner::CustomWriter(writer) => writer.write(buf),
       _ => Err(IoError::other("Can't write to input stream.")),
     }
@@ -270,6 +291,7 @@ impl Write for StreamInner {
   fn flush(&mut self) -> std::io::Result<()> {
     match self {
       StreamInner::Writer(writer) => writer.flush(),
+      StreamInner::MemWriter(writer) => writer.flush(),
       StreamInner::CustomWriter(writer) => writer.flush(),
       _ => Err(IoError::other("Can't flush input stream.")),
     }
@@ -281,6 +303,8 @@ impl Seek for StreamInner {
     match self {
       StreamInner::Reader(reader) => reader.seek(pos),
       StreamInner::Writer(writer) => writer.seek(pos),
+      StreamInner::MemReader(reader) => reader.seek(pos),
+      StreamInner::MemWriter(writer) => writer.seek(pos),
       StreamInner::CustomReader(reader) => reader.seek(pos),
       StreamInner::CustomWriter(writer) => writer.seek(pos),
     }
@@ -334,12 +358,42 @@ impl Stream {
     l_stream
   }
 
+  pub fn new_memory_writer(buffer_size: usize) -> Self {
+    Self {
+      m_inner: StreamInner::new_mem_writer(buffer_size),
+      m_stream_length: 0,
+      m_byte_offset: 0,
+    }
+  }
+
+  pub fn from_bytes(buffer_size: usize, bytes: Vec<u8>) -> Self {
+    let len = bytes.len() as u64;
+    Self {
+      m_inner: StreamInner::new_mem_reader(buffer_size, bytes),
+      m_stream_length: len,
+      m_byte_offset: 0,
+    }
+  }
+
+  pub fn into_bytes(mut self) -> Result<Vec<u8>, std::io::Error> {
+    self.flush()?;
+    match self.m_inner {
+      StreamInner::MemWriter(writer) => match writer.into_inner() {
+        Ok(cursor) => Ok(cursor.into_inner()),
+        Err(e) => Err(e.into_error()),
+      },
+      _ => Err(std::io::Error::other("Stream is not an in-memory writer")),
+    }
+  }
+
   pub fn is_input(&self) -> bool {
     match self.m_inner {
       StreamInner::Reader(_) => true,
       StreamInner::CustomReader(_) => true,
+      StreamInner::MemReader(_) => true,
       StreamInner::Writer(_) => false,
       StreamInner::CustomWriter(_) => false,
+      StreamInner::MemWriter(_) => false,
     }
   }
 
@@ -347,6 +401,8 @@ impl Stream {
     match &mut self.m_inner {
       StreamInner::Reader(_) => None,
       StreamInner::Writer(_) => None,
+      StreamInner::MemReader(_) => None,
+      StreamInner::MemWriter(_) => None,
       StreamInner::CustomReader(reader) => Some(reader.get_mut()),
       StreamInner::CustomWriter(writer) => Some(writer.get_mut()),
     }
