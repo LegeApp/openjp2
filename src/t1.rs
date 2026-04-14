@@ -11,7 +11,6 @@ use super::tcd::*;
 use core::{
     cell::RefCell,
     ops::{AddAssign, Deref, DerefMut, Index, IndexMut},
-    ptr::null_mut,
 };
 
 use super::malloc::*;
@@ -216,8 +215,7 @@ pub(crate) struct opj_t1 {
     pub datasize: OPJ_UINT32,
     pub encoder: OPJ_BOOL,
     pub mustuse_cblkdatabuffer: OPJ_BOOL,
-    pub cblkdatabuffer: *mut OPJ_BYTE,
-    pub cblkdatabuffersize: OPJ_UINT32,
+    pub cblkdatabuffer: Vec<OPJ_BYTE>,
 }
 pub(crate) type opj_t1_t = opj_t1;
 
@@ -233,15 +231,14 @@ impl Default for opj_t1 {
             datasize: 0,
             encoder: 0,
             mustuse_cblkdatabuffer: 0,
-            cblkdatabuffer: null_mut(),
-            cblkdatabuffersize: 0,
+            cblkdatabuffer: Vec::new(),
         }
     }
 }
 
 impl Drop for opj_t1 {
     fn drop(&mut self) {
-        opj_free(self.cblkdatabuffer as *mut core::ffi::c_void);
+        // `cblkdatabuffer` is Vec-owned now.
     }
 }
 
@@ -2324,24 +2321,21 @@ fn opj_t1_decode_cblk(
                 i += 1
             }
             /* Allocate temporary memory if needed */
-            if cblk_len.wrapping_add(2) > t1.cblkdatabuffersize {
-                cblkdata = opj_realloc(
-                    t1.cblkdatabuffer as *mut core::ffi::c_void,
-                    cblk_len.wrapping_add(2) as size_t,
-                ) as *mut OPJ_BYTE;
-                if cblkdata.is_null() {
-                    return 0i32;
+            let needed = cblk_len
+                .wrapping_add(OPJ_COMMON_CBLK_DATA_EXTRA)
+                .max(cblk_len.wrapping_add(2)) as usize;
+            if t1.cblkdatabuffer.len() < needed {
+                t1.cblkdatabuffer.resize(needed, 0);
+            } else {
+                // Ensure extra synthetic marker bytes are reset for safety.
+                let extra_off = cblk_len as usize;
+                let extra_end = extra_off.saturating_add(OPJ_COMMON_CBLK_DATA_EXTRA as usize);
+                if extra_end <= t1.cblkdatabuffer.len() {
+                    t1.cblkdatabuffer[extra_off..extra_end].fill(0);
                 }
-                t1.cblkdatabuffer = cblkdata;
-                memset(
-                    t1.cblkdatabuffer.offset(cblk_len as isize) as *mut core::ffi::c_void,
-                    0,
-                    OPJ_COMMON_CBLK_DATA_EXTRA as usize,
-                );
-                t1.cblkdatabuffersize = cblk_len.wrapping_add(2)
             }
             /* Concatenate all chunks */
-            cblkdata = t1.cblkdatabuffer;
+            cblkdata = t1.cblkdatabuffer.as_mut_ptr();
             cblk_len = 0 as OPJ_UINT32;
             i = 0 as OPJ_UINT32;
             while i < (*cblk).numchunks {

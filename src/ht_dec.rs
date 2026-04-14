@@ -3,8 +3,6 @@ use super::openjpeg::*;
 use super::t1::*;
 use super::t1_ht_luts::*;
 
-use super::malloc::*;
-
 #[cfg(feature = "profiler")]
 use crate::profiler::{Section, Span};
 
@@ -1348,23 +1346,13 @@ pub(crate) fn opj_t1_ht_decode_cblk(
         if (*cblk).numchunks > 1u32 || t1.mustuse_cblkdatabuffer != 0 {
             let mut i_0: OPJ_UINT32 = 0;
             /* Allocate temporary memory if needed */
-            if cblk_len > t1.cblkdatabuffersize {
-                cblkdata = opj_realloc(
-                    t1.cblkdatabuffer as *mut core::ffi::c_void,
-                    cblk_len as size_t,
-                ) as *mut OPJ_BYTE;
-                if cblkdata.is_null() {
-                    return 0i32;
-                }
-                t1.cblkdatabuffer = cblkdata;
-                t1.cblkdatabuffersize = cblk_len
+            let needed = cblk_len as usize;
+            if t1.cblkdatabuffer.len() < needed {
+                t1.cblkdatabuffer.resize(needed, 0);
             }
 
             /* Concatenate all chunks */
-            cblkdata = t1.cblkdatabuffer;
-            if cblkdata.is_null() {
-                return 0i32;
-            }
+            cblkdata = t1.cblkdatabuffer.as_mut_ptr();
             cblk_len = 0 as OPJ_UINT32;
             i_0 = 0 as OPJ_UINT32;
             while i_0 < (*cblk).numchunks {
