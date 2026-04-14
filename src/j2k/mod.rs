@@ -7325,23 +7325,14 @@ pub(crate) fn opj_j2k_setup_encoder(
                 let mut lMctLen = numcomps * numcomps;
                 let mut lMctSize =
                     lMctLen.wrapping_mul(core::mem::size_of::<OPJ_FLOAT32>() as OPJ_UINT32);
-                let mut lTmpBuf = opj_malloc(lMctSize as size_t) as *mut OPJ_FLOAT32;
+                let mut lTmpBufVec = alloc::vec![0f32; lMctLen as usize];
+                let lTmpBuf = lTmpBufVec.as_mut_ptr();
                 let mut l_dc_shift = (parameters.mct_data as *mut OPJ_BYTE)
                     .offset(lMctSize as isize)
                     as *mut OPJ_INT32;
-                if lTmpBuf.is_null() {
-                    event_msg!(
-                        p_manager,
-                        EVT_ERROR,
-                        "Not enough memory to allocate temp buffer\n",
-                    );
-                    return 0i32;
-                }
                 (*tcp).mct = 2 as OPJ_UINT32;
                 (*tcp).m_mct_coding_matrix = alloc::vec![0f32; lMctLen as usize];
                 if (*tcp).m_mct_coding_matrix.is_empty() {
-                    opj_free(lTmpBuf as *mut core::ffi::c_void);
-                    lTmpBuf = std::ptr::null_mut::<OPJ_FLOAT32>();
                     event_msg!(
                         p_manager,
                         EVT_ERROR,
@@ -7361,8 +7352,6 @@ pub(crate) fn opj_j2k_setup_encoder(
                 );
                 (*tcp).m_mct_decoding_matrix = alloc::vec![0f32; lMctLen as usize];
                 if (*tcp).m_mct_decoding_matrix.is_empty() {
-                    opj_free(lTmpBuf as *mut core::ffi::c_void);
-                    lTmpBuf = std::ptr::null_mut::<OPJ_FLOAT32>();
                     event_msg!(
                         p_manager,
                         EVT_ERROR,
@@ -7375,8 +7364,6 @@ pub(crate) fn opj_j2k_setup_encoder(
                     (*tcp).m_mct_decoding_matrix.as_mut_slice(),
                     numcomps as usize,
                 ) {
-                    opj_free(lTmpBuf as *mut core::ffi::c_void);
-                    lTmpBuf = std::ptr::null_mut::<OPJ_FLOAT32>();
                     event_msg!(
                         p_manager,
                         EVT_ERROR,
@@ -7390,7 +7377,6 @@ pub(crate) fn opj_j2k_setup_encoder(
                     image.numcomps,
                     (*tcp).m_mct_decoding_matrix.as_mut_ptr(),
                 );
-                opj_free(lTmpBuf as *mut core::ffi::c_void);
                 i = 0 as OPJ_UINT32;
                 while i < image.numcomps {
                     let mut tccp: *mut opj_tccp_t =
