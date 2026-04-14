@@ -55,6 +55,8 @@ cargo test -q --test roundtrip encode_decode_roundtrip -- --nocapture
 
 Commit `docs/ROUNDTRIP_TIMING.md` when you want a durable record for that revision (compare on the same machine over time).
 
+**Git commit field:** the table’s **Git commit** is `git rev-parse HEAD` at test run time. A reliable workflow is: **commit your code change first**, then run with `UPDATE_ROUNDTRIP_TIMING=1`, then **commit only** `docs/ROUNDTRIP_TIMING.md`. The hash then matches the tree you intended to benchmark (the commit you just made). If you regenerate after a later `git commit --amend`, run the refresh again so the hash stays accurate.
+
 ## Phase-boundary gates (run at the end of a larger phase)
 
 ### All features
