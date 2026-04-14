@@ -2306,7 +2306,7 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
     if p_tcd.tcd_image.tiles.numcomps >= 3u32 {
       if (*l_tcp).mct == 2u32 {
         let mut l_data = std::ptr::null_mut::<*mut OPJ_BYTE>();
-        if (*l_tcp).m_mct_decoding_matrix.is_null() {
+        if (*l_tcp).m_mct_decoding_matrix.is_empty() {
           return 1i32;
         }
         l_data = opj_malloc(
@@ -2332,7 +2332,7 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
         {
           #[cfg(feature = "profiler")] let _span = Span::new(Section::Mct);
           mct_result = opj_mct_decode_custom(
-            (*l_tcp).m_mct_decoding_matrix as *mut OPJ_BYTE,
+            (*l_tcp).m_mct_decoding_matrix.as_mut_ptr() as *mut OPJ_BYTE,
             l_samples,
             l_data,
             p_tcd.tcd_image.tiles.numcomps,
@@ -2658,7 +2658,7 @@ fn opj_tcd_mct_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
       return 1i32;
     }
     if (*p_tcd.tcp).mct == 2u32 {
-      if (*p_tcd.tcp).m_mct_coding_matrix.is_null() {
+      if (*p_tcd.tcp).m_mct_coding_matrix.is_empty() {
         return 1i32;
       }
       l_data = opj_malloc(
@@ -2676,7 +2676,7 @@ fn opj_tcd_mct_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
         i += 1;
       }
       if opj_mct_encode_custom(
-        (*p_tcd.tcp).m_mct_coding_matrix as *mut OPJ_BYTE,
+        (*p_tcd.tcp).m_mct_coding_matrix.as_mut_ptr() as *mut OPJ_BYTE,
         samples,
         l_data,
         p_tcd.tcd_image.tiles.numcomps,
@@ -2739,9 +2739,17 @@ fn opj_tcd_t1_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
       } else {
         l_mct_norms = opj_mct_get_mct_norms()
       }
-    } else {
+    } else if (*l_tcp).mct == 2u32 {
       l_mct_numcomps = (*p_tcd.image).numcomps;
-      l_mct_norms = (*l_tcp).mct_norms as *const OPJ_FLOAT64
+      l_mct_norms = if (*l_tcp).mct_norms.is_empty() {
+        std::ptr::null()
+      } else {
+        (*l_tcp).mct_norms.as_ptr()
+      };
+    } else {
+      /* No MCT: do not apply any weighting. */
+      l_mct_numcomps = 0u32;
+      l_mct_norms = std::ptr::null();
     }
     opj_t1_encode_cblks(
       &mut p_tcd.tcd_image.tiles,

@@ -30,6 +30,18 @@ These invariants prevent heap corruption and double-free bugs when mixing Rust a
 - **`opj_cp.ppm_markers`**: now **`Vec<opj_ppx>`** (previously `*mut opj_ppx` + count). `m_data` pointers are still `opj_malloc` until merged or cleared.
 - **`opj_cp.ppm_buffer`**: now **`Vec<u8>`** (owned). `ppm_data` is a raw pointer **into** that vec when present.
 
+### In-tree migration: MCT matrices/records slabs
+
+Custom MCT (when `opj_tcp.mct == 2`) used to allocate/frees several pointer-backed slabs from `opj_malloc`/`opj_realloc`. These are now owned:
+
+- **`opj_tcp.mct_norms`**: **`Vec<f64>`** (previously `*mut OPJ_FLOAT64`)
+- **`opj_tcp.m_mct_decoding_matrix`**: **`Vec<f32>`** (previously `*mut OPJ_FLOAT32`)
+- **`opj_tcp.m_mct_coding_matrix`**: **`Vec<f32>`** (previously `*mut OPJ_FLOAT32`)
+- **`opj_tcp.m_mct_records`**: **`Vec<opj_mct_data_t>`** (previously `*mut opj_mct_data_t`)
+- **`opj_tcp.m_mcc_records`**: **`Vec<opj_simple_mcc_decorrelation_data_t>`** (previously `*mut ...`)
+
+Important: MCC records store pointers (`m_decorrelation_array` / `m_offset_array`) that may point *into* `m_mct_records`. Any resize that relocates `m_mct_records` must update those pointers.
+
 Important: a `Vec` **cannot** be created with `calloc` / zeroed memory. If a struct containing `Vec` is still allocated by C-style APIs (`opj_calloc`), it must be immediately repaired with `ptr::write(&mut field, Vec::new())` before any use.
 
 ## Anti-patterns

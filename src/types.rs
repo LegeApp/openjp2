@@ -286,7 +286,7 @@ impl opj_jp2_color {
     }
   }
 
-  pub fn icc_profile(&self) -> Option<ICCProfileRef> {
+  pub fn icc_profile(&self) -> Option<ICCProfileRef<'_>> {
     self.icc_profile.as_ref().map(|profile| match profile {
       ICCProfile::ICC(data) => ICCProfileRef::ICC(data),
       ICCProfile::CIELab(data) => ICCProfileRef::CIELab(data),
@@ -509,13 +509,19 @@ pub(crate) struct opj_tcp {
   pub m_nb_tile_parts: OPJ_UINT32,
   pub m_data: *mut OPJ_BYTE,
   pub m_data_size: OPJ_UINT32,
-  pub mct_norms: *mut OPJ_FLOAT64,
-  pub m_mct_decoding_matrix: *mut OPJ_FLOAT32,
-  pub m_mct_coding_matrix: *mut OPJ_FLOAT32,
-  pub m_mct_records: *mut opj_mct_data_t,
+  /// Custom MCT norms (owned). Used when `mct == 2` (custom MCT).
+  pub mct_norms: alloc::vec::Vec<OPJ_FLOAT64>,
+  /// Custom MCT decoding matrix (owned). Length: `numcomps * numcomps` when present.
+  pub m_mct_decoding_matrix: alloc::vec::Vec<OPJ_FLOAT32>,
+  /// Custom MCT coding matrix (owned). Length: `numcomps * numcomps` when present.
+  pub m_mct_coding_matrix: alloc::vec::Vec<OPJ_FLOAT32>,
+  /// Custom MCT record table (owned). Individual `m_data` pointers inside entries are still
+  /// `opj_malloc` and are freed in `opj_j2k_tcp_destroy`.
+  pub m_mct_records: alloc::vec::Vec<opj_mct_data_t>,
   pub m_nb_mct_records: OPJ_UINT32,
   pub m_nb_max_mct_records: OPJ_UINT32,
-  pub m_mcc_records: *mut opj_simple_mcc_decorrelation_data_t,
+  /// Custom MCC record table (owned). Pointers inside entries may point into `m_mct_records`.
+  pub m_mcc_records: alloc::vec::Vec<opj_simple_mcc_decorrelation_data_t>,
   pub m_nb_mcc_records: OPJ_UINT32,
   pub m_nb_max_mcc_records: OPJ_UINT32,
   pub cod: bool,
@@ -546,13 +552,13 @@ impl Default for opj_tcp {
       m_nb_tile_parts: 0,
       m_data: std::ptr::null_mut(),
       m_data_size: 0,
-      mct_norms: std::ptr::null_mut(),
-      m_mct_decoding_matrix: std::ptr::null_mut(),
-      m_mct_coding_matrix: std::ptr::null_mut(),
-      m_mct_records: std::ptr::null_mut(),
+      mct_norms: alloc::vec::Vec::new(),
+      m_mct_decoding_matrix: alloc::vec::Vec::new(),
+      m_mct_coding_matrix: alloc::vec::Vec::new(),
+      m_mct_records: alloc::vec::Vec::new(),
       m_nb_mct_records: 0,
       m_nb_max_mct_records: 0,
-      m_mcc_records: std::ptr::null_mut(),
+      m_mcc_records: alloc::vec::Vec::new(),
       m_nb_mcc_records: 0,
       m_nb_max_mcc_records: 0,
       cod: false,
@@ -572,21 +578,45 @@ pub(crate) struct opj_simple_mcc_decorrelation_data {
 }
 pub(crate) type opj_simple_mcc_decorrelation_data_t = opj_simple_mcc_decorrelation_data;
 
+impl Default for opj_simple_mcc_decorrelation_data {
+  fn default() -> Self {
+    Self {
+      m_index: 0,
+      m_nb_comps: 0,
+      m_decorrelation_array: std::ptr::null_mut(),
+      m_offset_array: std::ptr::null_mut(),
+      m_is_irreversible: false,
+    }
+  }
+}
+
 pub type J2K_MCT_ARRAY_TYPE = MCT_ARRAY_TYPE;
 pub type MCT_ARRAY_TYPE = core::ffi::c_uint;
 pub const MCT_TYPE_OFFSET: MCT_ARRAY_TYPE = 2;
 pub const MCT_TYPE_DECORRELATION: MCT_ARRAY_TYPE = 1;
 pub const MCT_TYPE_DEPENDENCY: MCT_ARRAY_TYPE = 0;
 
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 pub(crate) struct opj_mct_data {
   pub m_element_type: MCTElementType,
   pub m_array_type: J2K_MCT_ARRAY_TYPE,
   pub m_index: OPJ_UINT32,
-  pub m_data: *mut OPJ_BYTE,
+  pub m_data: alloc::vec::Vec<OPJ_BYTE>,
   pub m_data_size: OPJ_UINT32,
 }
 pub(crate) type opj_mct_data_t = opj_mct_data;
+
+impl Default for opj_mct_data {
+  fn default() -> Self {
+    Self {
+      m_element_type: MCTElementType::INT16,
+      m_array_type: MCT_TYPE_DEPENDENCY,
+      m_index: 0,
+      m_data: alloc::vec::Vec::new(),
+      m_data_size: 0,
+    }
+  }
+}
 
 #[derive(Copy, Clone)]
 pub(crate) struct opj_tccp {

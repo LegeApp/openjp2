@@ -340,7 +340,7 @@ fn process_single_image(
   })();
 
   if !opj_img.is_null() {
-    unsafe { opj_image_destroy(opj_img) };
+    opj_image_destroy(opj_img);
   }
 
   encoding_result

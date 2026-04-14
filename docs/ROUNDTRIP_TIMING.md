@@ -8,19 +8,19 @@ The test updates this file **automatically** when timings or `git` HEAD change (
 
 ## Latest snapshot
 
-<!-- roundtrip-timing-sig:41.275|60.587|50.440|152.302|fb12c0c073d8 -->
+<!-- roundtrip-timing-sig:40.701|69.633|49.219|159.553|86379bf5982c -->
 
 | Field | Value |
 |-------|-------|
-| **Git commit** | `fb12c0c073d8` |
-| **Commit date (author)** | `2026-04-13 21:51:19 -0700` |
-| **Recorded at (wall)** | `1776145233.684 (seconds since UNIX epoch, wall clock when test ran)` |
+| **Git commit** | `86379bf5982c` |
+| **Commit date (author)** | `2026-04-13 22:44:57 -0700` |
+| **Recorded at (wall)** | `1776148264.143 (seconds since UNIX epoch, wall clock when test ran)` |
 | **Test** | `encode_decode_roundtrip` |
 | **Fixture** | `tests/test2.jp2` (see `tests/README.md`) |
-| **Decode fixture** | 41.275 ms |
-| **Re-encode** | 60.587 ms |
-| **Decode round-trip** | 50.440 ms |
-| **Total** | 152.302 ms |
+| **Decode fixture** | 40.701 ms |
+| **Re-encode** | 69.633 ms |
+| **Decode round-trip** | 49.219 ms |
+| **Total** | 159.553 ms |
 
 ### Notes
 
