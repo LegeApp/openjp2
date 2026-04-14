@@ -485,7 +485,7 @@ impl Default for opj_tcd {
   }
 }
 
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 pub(crate) struct opj_tcp {
   pub csty: OPJ_UINT32,
   pub prg: OPJ_PROG_ORDER,
@@ -502,7 +502,8 @@ pub(crate) struct opj_tcp {
   pub ppt_data_size: OPJ_UINT32,
   pub ppt_len: OPJ_UINT32,
   pub distoratio: [OPJ_FLOAT32; 100],
-  pub tccps: *mut opj_tccp_t,
+  /// Per-component tile coding parameters (`numcomps` elements), owned; freed in `opj_j2k_tcp_destroy`.
+  pub tccps: alloc::vec::Vec<opj_tccp>,
   pub m_current_tile_part_number: OPJ_INT32,
   pub m_nb_tile_parts: OPJ_UINT32,
   pub m_data: *mut OPJ_BYTE,
@@ -524,7 +525,40 @@ pub(crate) type opj_tcp_t = opj_tcp;
 
 impl Default for opj_tcp {
   fn default() -> Self {
-    unsafe { std::mem::zeroed() }
+    Self {
+      csty: 0,
+      prg: 0,
+      numlayers: 0,
+      num_layers_to_decode: 0,
+      mct: 0,
+      rates: [0.; 100],
+      numpocs: 0,
+      pocs: [opj_poc::default(); 32],
+      ppt_markers_count: 0,
+      ppt_markers: std::ptr::null_mut(),
+      ppt_data: std::ptr::null_mut(),
+      ppt_buffer: std::ptr::null_mut(),
+      ppt_data_size: 0,
+      ppt_len: 0,
+      distoratio: [0.; 100],
+      tccps: alloc::vec::Vec::new(),
+      m_current_tile_part_number: 0,
+      m_nb_tile_parts: 0,
+      m_data: std::ptr::null_mut(),
+      m_data_size: 0,
+      mct_norms: std::ptr::null_mut(),
+      m_mct_decoding_matrix: std::ptr::null_mut(),
+      m_mct_coding_matrix: std::ptr::null_mut(),
+      m_mct_records: std::ptr::null_mut(),
+      m_nb_mct_records: 0,
+      m_nb_max_mct_records: 0,
+      m_mcc_records: std::ptr::null_mut(),
+      m_nb_mcc_records: 0,
+      m_nb_max_mcc_records: 0,
+      cod: false,
+      ppt: false,
+      POC: false,
+    }
   }
 }
 
@@ -571,6 +605,12 @@ pub(crate) struct opj_tccp {
   pub m_dc_level_shift: OPJ_INT32,
 }
 pub(crate) type opj_tccp_t = opj_tccp;
+
+impl Default for opj_tccp {
+  fn default() -> Self {
+    unsafe { std::mem::zeroed() }
+  }
+}
 
 #[derive(Copy, Clone)]
 pub(crate) struct opj_stepsize {

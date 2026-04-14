@@ -19,6 +19,10 @@ These invariants prevent heap corruption and double-free bugs when mixing Rust a
 
 `opj_cp.tcps` is **`Vec<opj_tcp>`** (one element per tile, `tw * th`). Encoder and decoder SIZ setup fill the vector instead of `opj_calloc(n, sizeof(opj_tcp))`. `opj_j2k_cp_destroy` runs `opj_j2k_tcp_destroy` on each tile, then `tcps.clear()` (no single `opj_free` of the tile array). `opj_tcp` has **`Default`** (`zeroed`, matching prior calloc). Raw-pointer call sites use **`&mut (&mut (*cp).tcps)[i]`** where needed for Rust 2024 `dangerous_implicit_autorefs` on `*mut opj_cp_t` paths; `*const opj_cp_t` in `pi` uses a cast to `*mut` for the same pattern.
 
+### In-tree migration: `opj_tcp.tccps`
+
+`opj_tcp.tccps` is **`Vec<opj_tccp>`** (one element per image component). Decoder/encoder paths allocate with `opj_tccp::default()` / `collect()` instead of `opj_calloc(numcomps, sizeof(opj_tccp))`. `opj_j2k_tcp_destroy` clears the vector (`tccps.clear()`); no `opj_free(tccps)` slab. Indexing through raw `*mut opj_tcp_t` uses **`(&(*tcp).tccps)[i]`** (read) or **`(&mut (*tcp).tccps)[i]`** (mut) / **`tccps.as_mut_ptr()`** when stepping like the old pointer chain.
+
 ## Anti-patterns
 
 - **Rust allocator → C free**: e.g. `CString::into_raw` then `opj_free` on the pointer — **UB / heap corruption**.

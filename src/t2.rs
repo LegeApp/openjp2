@@ -1231,7 +1231,7 @@ fn opj_t2_read_packet_header(
               if opj_t2_init_seg(
                 l_cblk,
                 l_segno,
-                (*(*p_tcp).tccps.offset((*p_pi).compno as isize)).cblksty,
+                (&(*p_tcp).tccps)[(*p_pi).compno as usize].cblksty,
                 1 as OPJ_UINT32,
               ) == 0
               {
@@ -1247,7 +1247,7 @@ fn opj_t2_read_packet_header(
                 if opj_t2_init_seg(
                   l_cblk,
                   l_segno,
-                  (*(*p_tcp).tccps.offset((*p_pi).compno as isize)).cblksty,
+                  (&(*p_tcp).tccps)[(*p_pi).compno as usize].cblksty,
                   0 as OPJ_UINT32,
                 ) == 0
                 {
@@ -1257,7 +1257,7 @@ fn opj_t2_read_packet_header(
               }
             }
             n = (*l_cblk).numnewpasses as OPJ_INT32;
-            if (*(*p_tcp).tccps.offset((*p_pi).compno as isize)).cblksty & 0x40u32 != 0u32 {
+            if (&(*p_tcp).tccps)[(*p_pi).compno as usize].cblksty & 0x40u32 != 0u32 {
               loop {
                 let mut bit_number: OPJ_UINT32 = 0;
                 (*(*l_cblk).segs.offset(l_segno as isize)).numnewpasses = if l_segno == 0u32 {
@@ -1292,7 +1292,7 @@ fn opj_t2_read_packet_header(
                   if opj_t2_init_seg(
                     l_cblk,
                     l_segno,
-                    (*(*p_tcp).tccps.offset((*p_pi).compno as isize)).cblksty,
+                    (&(*p_tcp).tccps)[(*p_pi).compno as usize].cblksty,
                     0 as OPJ_UINT32,
                   ) == 0
                   {
@@ -1343,7 +1343,7 @@ fn opj_t2_read_packet_header(
                   if opj_t2_init_seg(
                     l_cblk,
                     l_segno,
-                    (*(*p_tcp).tccps.offset((*p_pi).compno as isize)).cblksty,
+                    (&(*p_tcp).tccps)[(*p_pi).compno as usize].cblksty,
                     0 as OPJ_UINT32,
                   ) == 0
                   {

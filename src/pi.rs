@@ -1212,7 +1212,7 @@ pub(crate) fn opj_get_encoding_parameters(
     /* initializations */
     l_tcp = &mut (&mut (*(p_cp as *mut opj_cp_t)).tcps)[p_tileno as usize] as *mut opj_tcp_t;
     l_img_comp = (*p_image).comps;
-    l_tccp = (*l_tcp).tccps;
+    l_tccp = (*l_tcp).tccps.as_ptr();
     /* here calculation of tx0, tx1, ty0, ty1, maxprec, dx and dy */
     p = p_tileno.wrapping_rem((*p_cp).tw);
     q = p_tileno.wrapping_div((*p_cp).tw);
@@ -1370,7 +1370,7 @@ pub(crate) fn opj_get_all_encoding_parameters(
     assert!(tileno < (*p_cp).tw.wrapping_mul((*p_cp).th));
     /* initializations*/
     tcp = &mut (&mut (*(p_cp as *mut opj_cp_t)).tcps)[tileno as usize] as *mut opj_tcp_t;
-    l_tccp = (*tcp).tccps;
+    l_tccp = (*tcp).tccps.as_ptr();
     l_img_comp = (*p_image).comps;
     /* position in x and y of tile*/
     p = tileno.wrapping_rem((*p_cp).tw);
@@ -1564,7 +1564,7 @@ pub(crate) fn opj_pi_create(
       while compno < (*image).numcomps {
         let mut comp: *mut opj_pi_comp_t =
           &mut *(*l_current_pi).comps.offset(compno as isize) as *mut opj_pi_comp_t;
-        tccp = &mut *(*tcp).tccps.offset(compno as isize) as *mut opj_tccp_t;
+        tccp = &mut (&mut (*tcp).tccps)[compno as usize] as *mut opj_tccp_t;
         (*comp).resolutions = opj_calloc(
           (*tccp).numresolutions as size_t,
           core::mem::size_of::<opj_pi_resolution_t>(),
@@ -1958,7 +1958,6 @@ pub(crate) fn opj_pi_create_decode(
     /* pointers */
     let mut l_pi = std::ptr::null_mut::<opj_pi_iterator_t>();
     let mut l_tcp = std::ptr::null_mut::<opj_tcp_t>();
-    let mut l_tccp = std::ptr::null::<opj_tccp_t>();
     let mut l_current_comp = std::ptr::null_mut::<opj_pi_comp_t>();
     let mut l_img_comp = std::ptr::null_mut::<opj_image_comp_t>();
     let mut l_current_pi = std::ptr::null_mut::<opj_pi_iterator_t>();
@@ -2049,7 +2048,6 @@ pub(crate) fn opj_pi_create_decode(
     /* special treatment for the first packet iterator */
     l_current_comp = (*l_current_pi).comps;
     l_img_comp = (*p_image).comps;
-    l_tccp = (*l_tcp).tccps;
     (*l_current_pi).tx0 = l_tx0;
     (*l_current_pi).ty0 = l_ty0;
     (*l_current_pi).tx1 = l_tx1;
@@ -2087,7 +2085,6 @@ pub(crate) fn opj_pi_create_decode(
       }
       l_current_comp = l_current_comp.offset(1);
       l_img_comp = l_img_comp.offset(1);
-      l_tccp = l_tccp.offset(1);
       compno += 1;
     }
     l_current_pi = l_current_pi.offset(1);
@@ -2095,7 +2092,6 @@ pub(crate) fn opj_pi_create_decode(
     while pino < l_bound {
       l_current_comp = (*l_current_pi).comps;
       l_img_comp = (*p_image).comps;
-      l_tccp = (*l_tcp).tccps;
       (*l_current_pi).tx0 = l_tx0;
       (*l_current_pi).ty0 = l_ty0;
       (*l_current_pi).tx1 = l_tx1;
@@ -2133,7 +2129,6 @@ pub(crate) fn opj_pi_create_decode(
         }
         l_current_comp = l_current_comp.offset(1);
         l_img_comp = l_img_comp.offset(1);
-        l_tccp = l_tccp.offset(1);
         compno += 1;
       }
       /* special treatment*/
@@ -2231,7 +2226,6 @@ pub(crate) fn opj_pi_initialise_encode(
     /* pointers*/
     let mut l_pi = std::ptr::null_mut::<opj_pi_iterator_t>();
     let mut l_tcp = std::ptr::null_mut::<opj_tcp_t>();
-    let mut l_tccp = std::ptr::null::<opj_tccp_t>();
     let mut l_current_comp = std::ptr::null_mut::<opj_pi_comp_t>();
     let mut l_img_comp = std::ptr::null_mut::<opj_image_comp_t>();
     let mut l_current_pi = std::ptr::null_mut::<opj_pi_iterator_t>();
@@ -2313,7 +2307,6 @@ pub(crate) fn opj_pi_initialise_encode(
     /* special treatment for the first packet iterator*/
     l_current_comp = (*l_current_pi).comps;
     l_img_comp = (*p_image).comps;
-    l_tccp = (*l_tcp).tccps;
     (*l_current_pi).tx0 = l_tx0;
     (*l_current_pi).ty0 = l_ty0;
     (*l_current_pi).tx1 = l_tx1;
@@ -2351,7 +2344,6 @@ pub(crate) fn opj_pi_initialise_encode(
       }
       l_current_comp = l_current_comp.offset(1);
       l_img_comp = l_img_comp.offset(1);
-      l_tccp = l_tccp.offset(1);
       compno += 1;
     }
     l_current_pi = l_current_pi.offset(1);
@@ -2359,7 +2351,6 @@ pub(crate) fn opj_pi_initialise_encode(
     while pino < l_bound {
       l_current_comp = (*l_current_pi).comps;
       l_img_comp = (*p_image).comps;
-      l_tccp = (*l_tcp).tccps;
       (*l_current_pi).tx0 = l_tx0;
       (*l_current_pi).ty0 = l_ty0;
       (*l_current_pi).tx1 = l_tx1;
@@ -2397,7 +2388,6 @@ pub(crate) fn opj_pi_initialise_encode(
         }
         l_current_comp = l_current_comp.offset(1);
         l_img_comp = l_img_comp.offset(1);
-        l_tccp = l_tccp.offset(1);
         compno += 1;
       }
       /* special treatment*/

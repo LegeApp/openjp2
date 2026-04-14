@@ -775,7 +775,7 @@ pub(crate) fn opj_tcd_init_tile(
     let mut l_data_size: OPJ_UINT32 = 0; /* tile coordinates */
     l_cp = p_tcd.cp;
     l_tcp = &mut (&mut (*l_cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
-    l_tccp = (*l_tcp).tccps;
+    l_tccp = (*l_tcp).tccps.as_mut_ptr();
     l_tilec = p_tcd.tcd_image.tiles.comps;
     l_image = p_tcd.image;
     l_image_comp = (*p_tcd.image).comps;
@@ -1545,7 +1545,7 @@ pub(crate) fn opj_tcd_encode_tile(
         /* INDEX >> "Precinct_nb_X et Precinct_nb_Y" */
         let mut l_tilec_idx: *mut opj_tcd_tilecomp_t =
           &mut *p_tcd.tcd_image.tiles.comps.offset(0) as *mut opj_tcd_tilecomp_t; /* based on component 0 */
-        let mut l_tccp = (*p_tcd.tcp).tccps; /* based on component 0 */
+        let mut l_tccp = (*p_tcd.tcp).tccps.as_mut_ptr(); /* based on component 0 */
         i = 0 as OPJ_UINT32;
         while i < (*l_tilec_idx).numresolutions {
           let mut l_res_idx: *mut opj_tcd_resolution_t =
@@ -2139,7 +2139,7 @@ fn opj_tcd_t1_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr)
   unsafe {
     let mut compno: OPJ_UINT32 = 0;
     let mut l_tile_comp = p_tcd.tcd_image.tiles.comps;
-    let mut l_tccp = (*p_tcd.tcp).tccps;
+    let mut l_tccp = (*p_tcd.tcp).tccps.as_mut_ptr();
     let mut ret = 1i32;
     let mut check_pterm = 0i32;
     /* Only enable PTERM check if we decode all layers */
@@ -2167,7 +2167,7 @@ fn opj_tcd_dwt_decode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
   unsafe {
     let mut compno: OPJ_UINT32 = 0;
     let mut l_tile_comp = p_tcd.tcd_image.tiles.comps;
-    let mut l_tccp = (*p_tcd.tcp).tccps;
+    let mut l_tccp = (*p_tcd.tcp).tccps.as_mut_ptr();
     let mut l_img_comp = (*p_tcd.image).comps;
     compno = 0 as OPJ_UINT32;
     while compno < p_tcd.tcd_image.tiles.numcomps {
@@ -2345,7 +2345,7 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
           return 0i32;
         }
         opj_free(l_data as *mut core::ffi::c_void);
-      } else if (*(*l_tcp).tccps).qmfbid == 1u32 {
+      } else if (&(*l_tcp).tccps)[0].qmfbid == 1u32 {
         #[cfg(feature = "profiler")] let _span = Span::new(Section::Mct);
         if p_tcd.whole_tile_decoding != 0 {
           opj_mct_decode(
@@ -2407,7 +2407,7 @@ fn opj_tcd_dc_level_shift_decode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
     let mut l_max: OPJ_INT32 = 0;
     let mut l_stride: OPJ_UINT32 = 0;
     l_tile_comp = p_tcd.tcd_image.tiles.comps;
-    l_tccp = (*p_tcd.tcp).tccps;
+    l_tccp = (*p_tcd.tcp).tccps.as_mut_ptr();
     l_img_comp = (*p_tcd.image).comps;
     compno = 0 as OPJ_UINT32;
     while compno < p_tcd.tcd_image.tiles.numcomps {
@@ -2615,7 +2615,7 @@ fn opj_tcd_dc_level_shift_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
     let mut i: OPJ_SIZE_T = 0;
     let mut l_current_ptr = std::ptr::null_mut::<OPJ_INT32>();
     l_tile_comp = p_tcd.tcd_image.tiles.comps;
-    l_tccp = (*p_tcd.tcp).tccps;
+    l_tccp = (*p_tcd.tcp).tccps.as_mut_ptr();
     l_img_comp = (*p_tcd.image).comps;
     compno = 0 as OPJ_UINT32;
     while compno < p_tcd.tcd_image.tiles.numcomps {
@@ -2687,7 +2687,7 @@ fn opj_tcd_mct_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
         return 0i32;
       }
       opj_free(l_data as *mut core::ffi::c_void);
-    } else if (*(*l_tcp).tccps).qmfbid == 0u32 {
+    } else if (&(*l_tcp).tccps)[0].qmfbid == 0u32 {
       opj_mct_encode_real(
         (*p_tcd.tcd_image.tiles.comps.offset(0)).data as *mut OPJ_FLOAT32,
         (*p_tcd.tcd_image.tiles.comps.offset(1)).data as *mut OPJ_FLOAT32,
@@ -2708,7 +2708,7 @@ fn opj_tcd_mct_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
 fn opj_tcd_dwt_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
   unsafe {
     let mut l_tile_comp = p_tcd.tcd_image.tiles.comps;
-    let mut l_tccp = (*p_tcd.tcp).tccps;
+    let mut l_tccp = (*p_tcd.tcp).tccps.as_mut_ptr();
     let mut compno: OPJ_UINT32 = 0;
     compno = 0 as OPJ_UINT32;
     while compno < p_tcd.tcd_image.tiles.numcomps {
@@ -2734,7 +2734,7 @@ fn opj_tcd_t1_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
     if (*l_tcp).mct == 1u32 {
       l_mct_numcomps = 3u32;
       /* irreversible encoding */
-      if (*(*l_tcp).tccps).qmfbid == 0u32 {
+      if (&(*l_tcp).tccps)[0].qmfbid == 0u32 {
         l_mct_norms = opj_mct_get_mct_norms_real()
       } else {
         l_mct_norms = opj_mct_get_mct_norms()
@@ -2926,7 +2926,7 @@ pub(crate) fn opj_tcd_is_subband_area_of_interest(
     /* needed to be bumped to 4, in case inconsistencies are found while */
     /* decoding parts of irreversible coded images. */
     /* See opj_dwt_decode_partial_53 and opj_dwt_decode_partial_97 as well */
-    let mut filter_margin = if (*(*(*tcd).tcp).tccps.offset(compno as isize)).qmfbid == 1u32 {
+    let mut filter_margin = if (&(*(*tcd).tcp).tccps)[compno as usize].qmfbid == 1u32 {
       2i32
     } else {
       3i32

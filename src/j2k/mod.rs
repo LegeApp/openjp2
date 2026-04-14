@@ -1573,21 +1573,10 @@ fn opj_j2k_read_siz(
       .map(|_| opj_tcp::default())
       .collect();
     /* USE_JPWL */
-    (*p_j2k.m_specific_param.m_decoder.m_default_tcp).tccps = opj_calloc(
-      (*l_image).numcomps as size_t,
-      core::mem::size_of::<opj_tccp_t>(),
-    ) as *mut opj_tccp_t;
-    if (*p_j2k.m_specific_param.m_decoder.m_default_tcp)
-      .tccps
-      .is_null()
-    {
-      event_msg!(
-        p_manager,
-        EVT_ERROR,
-        "Not enough memory to take in charge SIZ marker\n",
-      );
-      return 0i32;
-    }
+    (*p_j2k.m_specific_param.m_decoder.m_default_tcp).tccps =
+      (0..(*l_image).numcomps as usize)
+        .map(|_| opj_tccp::default())
+        .collect();
     (*p_j2k.m_specific_param.m_decoder.m_default_tcp).m_mct_records =
       opj_calloc(10i32 as size_t, core::mem::size_of::<opj_mct_data_t>()) as *mut opj_mct_data_t;
     if (*p_j2k.m_specific_param.m_decoder.m_default_tcp)
@@ -1623,9 +1612,7 @@ fn opj_j2k_read_siz(
     i = 0 as OPJ_UINT32;
     while i < (*l_image).numcomps {
       if (*(*l_image).comps.offset(i as isize)).sgnd == 0 {
-        (*(*p_j2k.m_specific_param.m_decoder.m_default_tcp)
-          .tccps
-          .offset(i as isize))
+          (&mut (*p_j2k.m_specific_param.m_decoder.m_default_tcp).tccps)[i as usize]
         .m_dc_level_shift = (1i32)
           << (*(*l_image).comps.offset(i as isize))
             .prec
@@ -1636,18 +1623,9 @@ fn opj_j2k_read_siz(
     i = 0 as OPJ_UINT32;
     while i < l_nb_tiles {
       let tcp = &mut (&mut (*l_cp).tcps)[i as usize];
-      tcp.tccps = opj_calloc(
-        (*l_image).numcomps as size_t,
-        core::mem::size_of::<opj_tccp_t>(),
-      ) as *mut opj_tccp_t;
-      if tcp.tccps.is_null() {
-        event_msg!(
-          p_manager,
-          EVT_ERROR,
-          "Not enough memory to take in charge SIZ marker\n",
-        );
-        return 0i32;
-      }
+      tcp.tccps = (0..(*l_image).numcomps as usize)
+        .map(|_| opj_tccp::default())
+        .collect();
       i += 1;
     }
     p_j2k.m_specific_param.m_decoder.m_state = J2KState::MH;
@@ -1944,7 +1922,7 @@ fn opj_j2k_read_cod(
     p_header_size = (p_header_size as core::ffi::c_uint).wrapping_sub(5u32) as OPJ_UINT32;
     i = 0 as OPJ_UINT32;
     while i < (*l_image).numcomps {
-      (*(*l_tcp).tccps.offset(i as isize)).csty = (*l_tcp).csty & 0x1u32;
+      (&mut (*l_tcp).tccps)[i as usize].csty = (*l_tcp).csty & 0x1u32;
       i += 1;
     }
     if opj_j2k_read_SPCod_SPCoc(
@@ -2065,8 +2043,8 @@ fn opj_j2k_compare_coc(
     /* preconditions */
     l_cp = &mut p_j2k.m_cp;
     l_tcp = &mut (&mut (*l_cp).tcps)[p_j2k.m_current_tile_number as usize] as *mut opj_tcp_t;
-    if (*(*l_tcp).tccps.offset(p_first_comp_no as isize)).csty
-      != (*(*l_tcp).tccps.offset(p_second_comp_no as isize)).csty
+    if (&(*l_tcp).tccps)[p_first_comp_no as usize].csty
+      != (&(*l_tcp).tccps)[p_second_comp_no as usize].csty
     {
       return 0i32;
     }
@@ -2134,7 +2112,7 @@ fn opj_j2k_write_coc_in_memory(
     l_current_data = l_current_data.offset(l_comp_room as isize);
     opj_write_bytes(
       l_current_data,
-      (*(*l_tcp).tccps.offset(p_comp_no as isize)).csty,
+      (&(*l_tcp).tccps)[p_comp_no as usize].csty,
       1 as OPJ_UINT32,
     );
     l_current_data = l_current_data.offset(1);
@@ -2240,7 +2218,7 @@ fn opj_j2k_read_coc(
     }
     opj_read_bytes(
       p_header_data,
-      &mut (*(*l_tcp).tccps.offset(l_comp_no as isize)).csty,
+      &mut (&mut (*l_tcp).tccps)[l_comp_no as usize].csty,
       1 as OPJ_UINT32,
     );
     p_header_data = p_header_data.offset(1);
@@ -2727,7 +2705,7 @@ fn opj_j2k_write_poc_in_memory(
     /* preconditions */
     /* Lpoc */
     l_tcp = &mut p_j2k.m_cp.tcps[p_j2k.m_current_tile_number as usize] as *mut opj_tcp_t; /* LYEpoc_i */
-    l_tccp = &mut *(*l_tcp).tccps.offset(0) as *mut opj_tccp_t; /* REpoc_i */
+    l_tccp = &mut (&mut (*l_tcp).tccps)[0] as *mut opj_tccp_t; /* REpoc_i */
     l_image = p_j2k.m_private_image; /* CEpoc_i */
     l_nb_comp = (*l_image).numcomps; /* Ppoc_i */
     l_nb_poc = (1u32).wrapping_add((*l_tcp).numpocs);
@@ -4735,7 +4713,7 @@ fn opj_j2k_write_rgn(
     /* Srgn */
     l_cp = &mut p_j2k.m_cp;
     l_tcp = &mut (&mut (*l_cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
-    l_tccp = &mut *(*l_tcp).tccps.offset(p_comp_no as isize) as *mut opj_tccp_t;
+    l_tccp = &mut (&mut (*l_tcp).tccps)[p_comp_no as usize] as *mut opj_tccp_t;
     if nb_comps <= 256u32 {
       l_comp_room = 1 as OPJ_UINT32
     } else {
@@ -4879,7 +4857,7 @@ fn opj_j2k_read_rgn(
     }
     opj_read_bytes(
       p_header_data,
-      &mut (*(*l_tcp).tccps.offset(l_comp_no as isize)).roishift as *mut OPJ_INT32
+      &mut (&mut (*l_tcp).tccps)[l_comp_no as usize].roishift as *mut OPJ_INT32
         as *mut OPJ_UINT32,
       1 as OPJ_UINT32,
     );
@@ -5233,7 +5211,7 @@ fn opj_j2k_write_regions(
     let mut l_tccp = std::ptr::null::<opj_tccp_t>();
     /* preconditions */
 
-    l_tccp = p_j2k.m_cp.tcps[0].tccps;
+    l_tccp = p_j2k.m_cp.tcps[0].tccps.as_ptr();
     compno = 0 as OPJ_UINT32;
     while compno < (*p_j2k.m_private_image).numcomps {
       if (*l_tccp).roishift != 0
@@ -6123,7 +6101,7 @@ fn opj_j2k_read_mco(
       event_msg!(p_manager, EVT_WARNING, "Error reading MCO marker\n",);
       return 0i32;
     }
-    l_tccp = (*l_tcp).tccps;
+    l_tccp = (*l_tcp).tccps.as_mut_ptr();
     i = 0 as OPJ_UINT32;
     while i < (*l_image).numcomps {
       (*l_tccp).m_dc_level_shift = 0i32;
@@ -6223,7 +6201,7 @@ fn opj_j2k_add_mct(
         l_offset_data as *mut core::ffi::c_void,
         l_nb_elem,
       );
-      l_tccp = (*p_tcp).tccps;
+      l_tccp = (*p_tcp).tccps.as_mut_ptr();
       l_current_offset_data = l_offset_data;
       i = 0 as OPJ_UINT32;
       while i < p_image.numcomps {
@@ -7737,16 +7715,9 @@ pub(crate) fn opj_j2k_setup_encoder(
       } else {
         (*tcp).numpocs = 0 as OPJ_UINT32
       }
-      (*tcp).tccps =
-        opj_calloc(image.numcomps as size_t, core::mem::size_of::<opj_tccp_t>()) as *mut opj_tccp_t;
-      if (*tcp).tccps.is_null() {
-        event_msg!(
-          p_manager,
-          EVT_ERROR,
-          "Not enough memory to allocate tile component coding parameters\n",
-        );
-        return 0i32;
-      }
+      (*tcp).tccps = (0..image.numcomps as usize)
+        .map(|_| opj_tccp::default())
+        .collect();
       if !parameters.mct_data.is_null() {
         let numcomps = image.numcomps;
         let mut lMctLen = numcomps * numcomps;
@@ -7833,7 +7804,8 @@ pub(crate) fn opj_j2k_setup_encoder(
         opj_free(lTmpBuf as *mut core::ffi::c_void);
         i = 0 as OPJ_UINT32;
         while i < image.numcomps {
-          let mut tccp: *mut opj_tccp_t = &mut *(*tcp).tccps.offset(i as isize) as *mut opj_tccp_t;
+          let mut tccp: *mut opj_tccp_t =
+            &mut (&mut (*tcp).tccps)[i as usize] as *mut opj_tccp_t;
           (*tccp).m_dc_level_shift = *l_dc_shift.offset(i as isize);
           i += 1;
         }
@@ -7861,7 +7833,7 @@ pub(crate) fn opj_j2k_setup_encoder(
         i = 0 as OPJ_UINT32;
         while i < image.numcomps {
           let mut tccp_0: *mut opj_tccp_t =
-            &mut *(*tcp).tccps.offset(i as isize) as *mut opj_tccp_t;
+            &mut (&mut (*tcp).tccps)[i as usize] as *mut opj_tccp_t;
           let mut l_comp: *mut opj_image_comp_t =
             &mut *image.comps.offset(i as isize) as *mut opj_image_comp_t;
           if (*l_comp).sgnd == 0 {
@@ -7872,7 +7844,8 @@ pub(crate) fn opj_j2k_setup_encoder(
       }
       i = 0 as OPJ_UINT32;
       while i < image.numcomps {
-        let mut tccp_1: *mut opj_tccp_t = &mut *(*tcp).tccps.offset(i as isize) as *mut opj_tccp_t;
+        let mut tccp_1: *mut opj_tccp_t =
+          &mut (&mut (*tcp).tccps)[i as usize] as *mut opj_tccp_t;
         (*tccp_1).csty = (parameters.csty & 0x1i32) as OPJ_UINT32;
         (*tccp_1).numresolutions = parameters.numresolution as OPJ_UINT32;
         (*tccp_1).cblkw = opj_int_floorlog2(parameters.cblockw_init) as OPJ_UINT32;
@@ -8249,7 +8222,7 @@ fn opj_j2k_mct_validation(
       i = 0 as OPJ_UINT32;
       while i < l_nb_tiles {
         if (*l_tcp).mct == 2u32 {
-          let mut l_tccp = (*l_tcp).tccps;
+          let mut l_tccp = (*l_tcp).tccps.as_mut_ptr();
           l_is_valid &= ((*l_tcp).m_mct_coding_matrix != std::ptr::null_mut::<OPJ_FLOAT32>())
             as core::ffi::c_int;
           j = 0 as OPJ_UINT32;
@@ -8402,7 +8375,7 @@ pub(crate) fn opj_j2k_setup_mct_encoding(
       (*l_mct_offset_data).m_data = std::ptr::null_mut::<OPJ_BYTE>();
       return 0i32;
     }
-    l_tccp = (*p_tcp).tccps;
+    l_tccp = (*p_tcp).tccps.as_mut_ptr();
     l_current_data = l_data;
     i = 0 as OPJ_UINT32;
     while i < l_nb_elem {
@@ -8515,8 +8488,8 @@ fn opj_j2k_encoding_validation(
     /* ISO 15444-1:2004 states between 1 & 33 (0 -> 32) */
     /* 33 (32) would always fail the check below (if a cast to 64bits was done) */
     /* FIXME Shall we change OPJ_J2K_MAXRLVLS to 32 ? */
-    if (*p_j2k.m_cp.tcps[0].tccps).numresolutions <= 0u32
-      || (*p_j2k.m_cp.tcps[0].tccps).numresolutions > 32u32
+    if p_j2k.m_cp.tcps[0].tccps[0].numresolutions <= 0u32
+      || p_j2k.m_cp.tcps[0].tccps[0].numresolutions > 32u32
     {
       event_msg!(
         p_manager,
@@ -8527,7 +8500,7 @@ fn opj_j2k_encoding_validation(
     }
     if p_j2k.m_cp.tdx
       < ((1i32)
-        << (*p_j2k.m_cp.tcps[0].tccps)
+        << p_j2k.m_cp.tcps[0].tccps[0]
           .numresolutions
           .wrapping_sub(1u32)) as OPJ_UINT32
     {
@@ -8540,7 +8513,7 @@ fn opj_j2k_encoding_validation(
     }
     if p_j2k.m_cp.tdy
       < ((1i32)
-        << (*p_j2k.m_cp.tcps[0].tccps)
+        << p_j2k.m_cp.tcps[0].tccps[0]
           .numresolutions
           .wrapping_sub(1u32)) as OPJ_UINT32
     {
@@ -8834,8 +8807,6 @@ fn opj_j2k_copy_default_tcp_and_create_tcd(
     let mut l_nb_tiles: OPJ_UINT32 = 0;
     let mut i: OPJ_UINT32 = 0;
     let mut j: OPJ_UINT32 = 0;
-    let mut l_current_tccp = std::ptr::null_mut::<opj_tccp_t>();
-    let mut l_tccp_size: OPJ_UINT32 = 0;
     let mut l_mct_size: OPJ_UINT32 = 0;
     let mut l_image = std::ptr::null_mut::<opj_image_t>();
     let mut l_mcc_records_size: OPJ_UINT32 = 0;
@@ -8850,9 +8821,6 @@ fn opj_j2k_copy_default_tcp_and_create_tcd(
     l_image = p_j2k.m_private_image;
     l_nb_tiles = p_j2k.m_cp.th.wrapping_mul(p_j2k.m_cp.tw);
     l_tcp = p_j2k.m_cp.tcps.as_mut_ptr();
-    l_tccp_size = (*l_image)
-      .numcomps
-      .wrapping_mul(core::mem::size_of::<opj_tccp_t>() as OPJ_UINT32);
     l_default_tcp = p_j2k.m_specific_param.m_decoder.m_default_tcp;
     l_mct_size = (*l_image)
       .numcomps
@@ -8861,14 +8829,10 @@ fn opj_j2k_copy_default_tcp_and_create_tcd(
     /* For each tile */
     i = 0 as OPJ_UINT32;
     while i < l_nb_tiles {
-      /* keep the tile-compo coding parameters pointer of the current tile coding parameters*/
-      l_current_tccp = (*l_tcp).tccps;
-      /*Copy default coding parameters into the current tile coding parameters*/
-      memcpy(
-        l_tcp as *mut core::ffi::c_void,
-        l_default_tcp as *const core::ffi::c_void,
-        core::mem::size_of::<opj_tcp_t>(),
-      );
+      /* Copy default coding parameters into the current tile (Vec tccps preserved per tile). */
+      let saved_tccps = std::mem::take(&mut (*l_tcp).tccps);
+      *l_tcp = (*l_default_tcp).clone();
+      (*l_tcp).tccps = saved_tccps;
       /* Initialize some values of the current tile coding parameters*/
       (*l_tcp).cod = false;
       (*l_tcp).ppt = false;
@@ -8880,8 +8844,6 @@ fn opj_j2k_copy_default_tcp_and_create_tcd(
       (*l_tcp).m_mct_records = std::ptr::null_mut::<opj_mct_data_t>();
       (*l_tcp).m_nb_max_mcc_records = 0 as OPJ_UINT32;
       (*l_tcp).m_mcc_records = std::ptr::null_mut::<opj_simple_mcc_decorrelation_data_t>();
-      /* Reconnect the tile-compo coding parameters pointer to the current tile coding parameters*/
-      (*l_tcp).tccps = l_current_tccp;
       /* Get the mct_decoding_matrix of the dflt_tile_cp and copy them into the current tile cp*/
       if !(*l_default_tcp).m_mct_decoding_matrix.is_null() {
         (*l_tcp).m_mct_decoding_matrix = opj_malloc(l_mct_size as size_t) as *mut OPJ_FLOAT32;
@@ -8970,11 +8932,11 @@ fn opj_j2k_copy_default_tcp_and_create_tcd(
         j += 1;
       }
       /* Copy all the dflt_tile_compo_cp to the current tile cp */
-      memcpy(
-        l_current_tccp as *mut core::ffi::c_void,
-        (*l_default_tcp).tccps as *const core::ffi::c_void,
-        l_tccp_size as usize,
-      );
+      if (*l_tcp).tccps.len() == (*l_default_tcp).tccps.len() {
+        (*l_tcp).tccps.copy_from_slice(&(*l_default_tcp).tccps);
+      } else {
+        (*l_tcp).tccps = (*l_default_tcp).tccps.clone();
+      }
       /* Move to next tile cp*/
       l_tcp = l_tcp.offset(1);
       i += 1;
@@ -9164,11 +9126,11 @@ fn opj_j2k_tcp_destroy(mut p_tcp: *mut opj_tcp_t) {
     }
     if trace {
       eprintln!(
-        "[openjp2] drop opj_j2k: tcp_destroy p_tcp={:p} ppt_markers={:p} ppt_buffer={:p} tccps={:p} mct_coding={:p} mct_decoding={:p} mcc_records={:p} mct_records={:p} mct_norms={:p} m_data={:p}",
+        "[openjp2] drop opj_j2k: tcp_destroy p_tcp={:p} ppt_markers={:p} ppt_buffer={:p} tccps_ptr={:p} mct_coding={:p} mct_decoding={:p} mcc_records={:p} mct_records={:p} mct_norms={:p} m_data={:p}",
         p_tcp,
         (*p_tcp).ppt_markers,
         (*p_tcp).ppt_buffer,
-        (*p_tcp).tccps,
+        (*p_tcp).tccps.as_ptr(),
         (*p_tcp).m_mct_coding_matrix,
         (*p_tcp).m_mct_decoding_matrix,
         (*p_tcp).m_mcc_records,
@@ -9207,13 +9169,13 @@ fn opj_j2k_tcp_destroy(mut p_tcp: *mut opj_tcp_t) {
       opj_free((*p_tcp).ppt_buffer as *mut core::ffi::c_void);
       (*p_tcp).ppt_buffer = std::ptr::null_mut::<OPJ_BYTE>()
     }
-    if !(*p_tcp).tccps.is_null() {
-      if trace {
-        eprintln!("[openjp2] drop opj_j2k: tcp_destroy free tccps={:p}", (*p_tcp).tccps);
-      }
-      opj_free((*p_tcp).tccps as *mut core::ffi::c_void);
-      (*p_tcp).tccps = std::ptr::null_mut::<opj_tccp_t>()
+    if trace {
+      eprintln!(
+        "[openjp2] drop opj_j2k: tcp_destroy clear tccps len={}",
+        (*p_tcp).tccps.len()
+      );
     }
+    (*p_tcp).tccps.clear();
     if !(*p_tcp).m_mct_coding_matrix.is_null() {
       if trace {
         eprintln!("[openjp2] drop opj_j2k: tcp_destroy free m_mct_coding_matrix={:p}", (*p_tcp).m_mct_coding_matrix);
@@ -10629,7 +10591,7 @@ fn opj_j2k_get_SPCod_SPCoc_size(
     /* preconditions */
     l_cp = &mut p_j2k.m_cp;
     l_tcp = &mut (&mut (*l_cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
-    l_tccp = &mut *(*l_tcp).tccps.offset(p_comp_no as isize) as *mut opj_tccp_t;
+    l_tccp = &mut (&mut (*l_tcp).tccps)[p_comp_no as usize] as *mut opj_tccp_t;
     /* preconditions again */
 
     assert!(p_tile_no < (*l_cp).tw.wrapping_mul((*l_cp).th));
@@ -10666,8 +10628,8 @@ fn opj_j2k_compare_SPCod_SPCoc(
     /* preconditions */
     l_cp = &mut p_j2k.m_cp;
     l_tcp = &mut (&mut (*l_cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
-    l_tccp0 = &mut *(*l_tcp).tccps.offset(p_first_comp_no as isize) as *mut opj_tccp_t;
-    l_tccp1 = &mut *(*l_tcp).tccps.offset(p_second_comp_no as isize) as *mut opj_tccp_t;
+    l_tccp0 = &mut (&mut (*l_tcp).tccps)[p_first_comp_no as usize] as *mut opj_tccp_t;
+    l_tccp1 = &mut (&mut (*l_tcp).tccps)[p_second_comp_no as usize] as *mut opj_tccp_t;
     if (*l_tccp0).numresolutions != (*l_tccp1).numresolutions {
       return 0i32;
     }
@@ -10730,7 +10692,7 @@ fn opj_j2k_write_SPCod_SPCoc(
     assert!(!p_data.is_null());
     l_cp = &mut p_j2k.m_cp;
     l_tcp = &mut (&mut (*l_cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
-    l_tccp = &mut *(*l_tcp).tccps.offset(p_comp_no as isize) as *mut opj_tccp_t;
+    l_tccp = &mut (&mut (*l_tcp).tccps)[p_comp_no as usize] as *mut opj_tccp_t;
     /* preconditions again */
     /* SPcoc (E) */
     assert!(p_tile_no < (*l_cp).tw.wrapping_mul((*l_cp).th));
@@ -10807,7 +10769,7 @@ fn opj_j2k_read_SPCod_SPCoc(
     };
     /* precondition again */
     assert!(compno < (*p_j2k.m_private_image).numcomps);
-    l_tccp = &mut *(*l_tcp).tccps.offset(compno as isize) as *mut opj_tccp_t;
+    l_tccp = &mut (&mut (*l_tcp).tccps)[compno as usize] as *mut opj_tccp_t;
     l_current_ptr = p_header_data;
     /* make sure room is sufficient */
     if *p_header_size < 5u32 {
@@ -10938,7 +10900,7 @@ fn opj_j2k_copy_tile_component_parameters(mut p_j2k: &mut opj_j2k) {
     } else {
       p_j2k.m_specific_param.m_decoder.m_default_tcp
     };
-    l_ref_tccp = &mut *(*l_tcp).tccps.offset(0) as *mut opj_tccp_t;
+    l_ref_tccp = &mut (&mut (*l_tcp).tccps)[0] as *mut opj_tccp_t;
     l_copied_tccp = l_ref_tccp.offset(1);
     l_prc_size = (*l_ref_tccp)
       .numresolutions
@@ -10987,7 +10949,7 @@ fn opj_j2k_get_SQcd_SQcc_size(
     /* preconditions */
     l_cp = &mut p_j2k.m_cp;
     l_tcp = &mut (&mut (*l_cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
-    l_tccp = &mut *(*l_tcp).tccps.offset(p_comp_no as isize) as *mut opj_tccp_t;
+    l_tccp = &mut (&mut (*l_tcp).tccps)[p_comp_no as usize] as *mut opj_tccp_t;
     /* preconditions again */
 
     assert!(p_tile_no < (*l_cp).tw.wrapping_mul((*l_cp).th));
@@ -11033,8 +10995,8 @@ fn opj_j2k_compare_SQcd_SQcc(
     /* preconditions */
     l_cp = &mut p_j2k.m_cp;
     l_tcp = &mut (&mut (*l_cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
-    l_tccp0 = &mut *(*l_tcp).tccps.offset(p_first_comp_no as isize) as *mut opj_tccp_t;
-    l_tccp1 = &mut *(*l_tcp).tccps.offset(p_second_comp_no as isize) as *mut opj_tccp_t;
+    l_tccp0 = &mut (&mut (*l_tcp).tccps)[p_first_comp_no as usize] as *mut opj_tccp_t;
+    l_tccp1 = &mut (&mut (*l_tcp).tccps)[p_second_comp_no as usize] as *mut opj_tccp_t;
     if (*l_tccp0).qntsty != (*l_tccp1).qntsty {
       return 0i32;
     }
@@ -11114,7 +11076,7 @@ fn opj_j2k_write_SQcd_SQcc(
     assert!(!p_data.is_null());
     l_cp = &mut p_j2k.m_cp;
     l_tcp = &mut (&mut (*l_cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
-    l_tccp = &mut *(*l_tcp).tccps.offset(p_comp_no as isize) as *mut opj_tccp_t;
+    l_tccp = &mut (&mut (*l_tcp).tccps)[p_comp_no as usize] as *mut opj_tccp_t;
     /* preconditions again */
     /* SPqcx_i */
     assert!(p_tile_no < (*l_cp).tw.wrapping_mul((*l_cp).th));
@@ -11213,7 +11175,7 @@ fn opj_j2k_read_SQcd_SQcc(
     };
     /* precondition again*/
     assert!(p_comp_no < (*p_j2k.m_private_image).numcomps);
-    l_tccp = &mut *(*l_tcp).tccps.offset(p_comp_no as isize) as *mut opj_tccp_t;
+    l_tccp = &mut (&mut (*l_tcp).tccps)[p_comp_no as usize] as *mut opj_tccp_t;
     l_current_ptr = p_header_data;
     if *p_header_size < 1u32 {
       event_msg!(p_manager, EVT_ERROR, "Error reading SQcd or SQcc element\n",);
@@ -11315,7 +11277,7 @@ fn opj_j2k_copy_tile_quantization_parameters(mut p_j2k: &mut opj_j2k) {
     } else {
       p_j2k.m_specific_param.m_decoder.m_default_tcp
     };
-    l_ref_tccp = &mut *(*l_tcp).tccps.offset(0) as *mut opj_tccp_t;
+    l_ref_tccp = &mut (&mut (*l_tcp).tccps)[0] as *mut opj_tccp_t;
     l_copied_tccp = l_ref_tccp.offset(1);
     l_size = ((3i32 * 33i32 - 2i32) as usize).wrapping_mul(core::mem::size_of::<opj_stepsize_t>())
       as OPJ_UINT32;
@@ -11368,7 +11330,7 @@ fn opj_j2k_dump_tile_info(
       compno = 0i32; /*end of component of default tile*/
       while compno < numcomps {
         let mut l_tccp: *mut opj_tccp_t =
-          &mut *(*l_default_tile).tccps.offset(compno as isize) as *mut opj_tccp_t;
+          &mut (&mut (*l_default_tile).tccps)[compno as usize] as *mut opj_tccp_t;
         let mut resno: OPJ_UINT32 = 0;
         let mut bandno: OPJ_INT32 = 0;
         let mut numbands: OPJ_INT32 = 0;
@@ -11743,7 +11705,7 @@ pub(crate) fn j2k_get_cstr_info(mut p_j2k: &mut opj_j2k) -> *mut opj_codestream_
     compno = 0 as OPJ_UINT32;
     while compno < numcomps {
       let mut l_tccp: *mut opj_tccp_t =
-        &mut *(*l_default_tile).tccps.offset(compno as isize) as *mut opj_tccp_t;
+        &mut (&mut (*l_default_tile).tccps)[compno as usize] as *mut opj_tccp_t;
       let mut l_tccp_info: *mut opj_tccp_info_t = &mut *(*cstr_info)
         .m_default_tile_info
         .tccp_info
@@ -12581,14 +12543,13 @@ pub(crate) fn opj_j2k_set_decoded_resolution_factor(
       && !p_j2k.m_specific_param.m_decoder.m_default_tcp.is_null()
       && !(*p_j2k.m_specific_param.m_decoder.m_default_tcp)
         .tccps
-        .is_null()
+        .is_empty()
     {
       it_comp = 0 as OPJ_UINT32;
       while it_comp < (*p_j2k.m_private_image).numcomps {
-        let mut max_res = (*(*p_j2k.m_specific_param.m_decoder.m_default_tcp)
-          .tccps
-          .offset(it_comp as isize))
-        .numresolutions;
+        let mut max_res = (&(*p_j2k.m_specific_param.m_decoder.m_default_tcp).tccps)
+          [it_comp as usize]
+          .numresolutions;
         if res_factor >= max_res {
           event_msg!(
             p_manager,
@@ -12661,7 +12622,7 @@ pub(crate) fn opj_j2k_encoder_set_extra_options(
           i = 0 as OPJ_UINT32;
           while i < p_j2k.m_specific_param.m_encoder.m_nb_comps {
             let mut tccp: *mut opj_tccp_t =
-              &mut *(*tcp).tccps.offset(i as isize) as *mut opj_tccp_t;
+              &mut (&mut (*tcp).tccps)[i as usize] as *mut opj_tccp_t;
             (*tccp).numgbits = numgbits as OPJ_UINT32;
             i += 1;
           }
