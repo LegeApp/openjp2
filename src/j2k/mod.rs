@@ -5745,7 +5745,7 @@ fn opj_j2k_add_mct(
         let mut l_offset_array = std::ptr::null_mut::<opj_mct_data_t>();
         let mut l_data_size: OPJ_UINT32 = 0;
         let mut _l_mct_size: OPJ_UINT32 = 0;
-        let mut l_offset_size: OPJ_UINT32 = 0;
+        let mut _l_offset_size: OPJ_UINT32 = 0;
         let mut l_nb_elem: OPJ_UINT32 = 0;
         let mut l_offset_data = std::ptr::null_mut::<OPJ_UINT32>();
         let mut l_current_offset_data = std::ptr::null_mut::<OPJ_UINT32>();
@@ -5797,12 +5797,8 @@ fn opj_j2k_add_mct(
                 return 0i32;
             }
             l_nb_elem = p_image.numcomps;
-            l_offset_size =
-                l_nb_elem.wrapping_mul(core::mem::size_of::<OPJ_UINT32>() as OPJ_UINT32);
-            l_offset_data = opj_malloc(l_offset_size as size_t) as *mut OPJ_UINT32;
-            if l_offset_data.is_null() {
-                return 0i32;
-            }
+            let mut l_offset_data_vec = alloc::vec![0u32; l_nb_elem as usize];
+            l_offset_data = l_offset_data_vec.as_mut_ptr();
             (*l_offset_array).m_element_type.read_to_int32(
                 (*l_offset_array).m_data.as_ptr() as *const core::ffi::c_void,
                 l_offset_data as *mut core::ffi::c_void,
@@ -5818,7 +5814,6 @@ fn opj_j2k_add_mct(
                 l_tccp = l_tccp.offset(1);
                 i += 1;
             }
-            opj_free(l_offset_data as *mut core::ffi::c_void);
         }
         1i32
     }
