@@ -5,6 +5,8 @@
 #![allow(non_upper_case_globals)]
 #![allow(unused_assignments)]
 #![allow(unused_mut)]
+// Legacy OpenJPEG cfgs (`jpwl`, `jpspec`) are referenced in `j2k` but not wired as Cargo features yet.
+#![allow(unexpected_cfgs)]
 #![cfg_attr(not(feature = "std"), no_std)]
 
 #[cfg(not(feature = "std"))]

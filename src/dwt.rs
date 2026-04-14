@@ -242,14 +242,16 @@ impl dwt_local {
             // Process 4 elements at once with LUT optimization
             for j in 0..4 {
               let val = (*d_ptr.offset((2 * j - 2) as isize) + *d_ptr.offset((2 * j) as isize) + 2) >> 2;
-              *s_ptr.offset((2 * j) as isize) -= val;
+              let p = s_ptr.offset((2 * j) as isize);
+              *p = (*p).wrapping_sub(val);
             }
             i += 4;
           }
           // Handle remaining elements with LUT optimization
           while i < sn {
             let val = (self.d_(i as i32 - 1) + self.d_(i as i32) + 2) >> 2;
-            *self.s_mut(i as i32) -= val;
+            let sm = self.s_mut(i as i32);
+            *sm = (*sm).wrapping_sub(val);
             i += 1;
           }
 
@@ -263,14 +265,16 @@ impl dwt_local {
             // Process 4 elements at once with LUT optimization
             for j in 0..4 {
               let val = (*s_ptr.offset((2 * j) as isize) + *s_ptr.offset((2 * j + 2) as isize)) >> 1;
-              *d_ptr.offset((2 * j) as isize) += val;
+              let p = d_ptr.offset((2 * j) as isize);
+              *p = (*p).wrapping_add(val);
             }
             i += 4;
           }
           // Handle remaining elements with LUT optimization
           while i < dn {
             let val = (self.s_(i as i32) + self.s_(i as i32 + 1)) >> 1;
-            *self.d_mut(i as i32) += val;
+            let dm = self.d_mut(i as i32);
+            *dm = (*dm).wrapping_add(val);
             i += 1;
           }
         }
@@ -281,11 +285,13 @@ impl dwt_local {
           // LUT optimization for cas == 1 case
           for i in 0..self.sn {
             let val = (self.ss_(i) + self.ss_(i + 1) + 2) >> 2;
-            *self.d_mut(i) -= val;
+            let dm = self.d_mut(i);
+            *dm = (*dm).wrapping_sub(val);
           }
           for i in 0..self.dn {
             let val = (self.dd_(i) + self.dd_(i - 1)) >> 1;
-            *self.s_mut(i) += val;
+            let sm = self.s_mut(i);
+            *sm = (*sm).wrapping_add(val);
           }
         }
       }
@@ -304,11 +310,13 @@ impl dwt_local {
       if self.dn > 0 || self.sn > 1 {
         for i in win_l_x0..win_l_x1 {
           let val = (self.d_(i - 1) + self.d_(i) + 2) >> 2;
-          *self.s_mut(i) -= val;
+          let sm = self.s_mut(i);
+          *sm = (*sm).wrapping_sub(val);
         }
         for i in win_h_x0..win_h_x1 {
           let val = (self.s_(i) + self.s_(i + 1)) >> 1;
-          *self.d_mut(i) += val;
+          let dm = self.d_mut(i);
+          *dm = (*dm).wrapping_add(val);
         }
       }
     } else {
