@@ -1,6 +1,5 @@
 use super::openjpeg::*;
 
-use super::malloc::*;
 #[cfg(feature = "profiler")]
 use crate::profiler::{Section, Span};
 
@@ -267,23 +266,19 @@ pub(crate) fn opj_mct_decode_custom(
         let mut i: OPJ_SIZE_T = 0;
         let mut j: OPJ_UINT32 = 0;
         let mut k: OPJ_UINT32 = 0;
-        let mut lCurrentData = std::ptr::null_mut::<OPJ_FLOAT32>();
+        let mut lCurrentData: Vec<OPJ_FLOAT32> = Vec::new();
+        let mut lCurrentDataPtr = std::ptr::null_mut::<OPJ_FLOAT32>();
         let mut lCurrentResult = std::ptr::null_mut::<OPJ_FLOAT32>();
         let mut lData = pData as *mut *mut OPJ_FLOAT32;
-        lCurrentData = opj_malloc(
-            ((2u32).wrapping_mul(pNbComp) as usize)
-                .wrapping_mul(core::mem::size_of::<OPJ_FLOAT32>()),
-        ) as *mut OPJ_FLOAT32;
-        if lCurrentData.is_null() {
-            return 0i32;
-        }
-        lCurrentResult = lCurrentData.offset(pNbComp as isize);
+        lCurrentData = vec![0.0; (2u32).wrapping_mul(pNbComp) as usize];
+        lCurrentDataPtr = lCurrentData.as_mut_ptr();
+        lCurrentResult = lCurrentDataPtr.add(pNbComp as usize);
         i = 0 as OPJ_SIZE_T;
         while i < n {
             lMct = pDecodingData as *mut OPJ_FLOAT32;
             j = 0 as OPJ_UINT32;
             while j < pNbComp {
-                *lCurrentData.offset(j as isize) = **lData.offset(j as isize);
+                *lCurrentDataPtr.add(j as usize) = **lData.offset(j as isize);
                 j += 1;
             }
             j = 0 as OPJ_UINT32;
@@ -294,7 +289,7 @@ pub(crate) fn opj_mct_decode_custom(
                     let fresh3 = lMct;
                     lMct = lMct.offset(1);
                     let fresh4 = &mut (*lCurrentResult.offset(j as isize));
-                    *fresh4 += *fresh3 * *lCurrentData.offset(k as isize);
+                    *fresh4 += *fresh3 * *lCurrentDataPtr.add(k as usize);
                     k += 1;
                 }
                 let fresh5 = &mut (*lData.offset(j as isize));
@@ -305,7 +300,6 @@ pub(crate) fn opj_mct_decode_custom(
             }
             i += 1;
         }
-        opj_free(lCurrentData as *mut core::ffi::c_void);
         1i32
     }
 }
