@@ -21,6 +21,10 @@ extern "C" {
     fn memset(_: *mut core::ffi::c_void, _: core::ffi::c_int, _: usize) -> *mut core::ffi::c_void;
 }
 
+/// Matches legacy `opj_calloc(100, sizeof(...))` for encoder code-block side tables.
+const TCD_ENC_CBLK_LAYERS_CAP: usize = 100;
+const TCD_ENC_CBLK_PASSES_CAP: usize = 100;
+
 /* ----------------------------------------------------------------------- */
 impl opj_tcd {
     pub fn new(m_is_decoder: bool) -> Self {
@@ -1449,21 +1453,20 @@ pub(crate) fn opj_tcd_init_decode_tile(
 fn opj_tcd_code_block_enc_allocate(mut p_code_block: *mut opj_tcd_cblk_enc_t) -> OPJ_BOOL {
     unsafe {
         if (*p_code_block).layers.is_null() {
-            /* no memset since data */
-            (*p_code_block).layers =
-                opj_calloc(100i32 as size_t, core::mem::size_of::<opj_tcd_layer_t>())
-                    as *mut opj_tcd_layer_t;
-            if (*p_code_block).layers.is_null() {
-                return 0i32;
-            }
+            let mut v: Vec<opj_tcd_layer_t> = (0..TCD_ENC_CBLK_LAYERS_CAP)
+                .map(|_| core::mem::zeroed::<opj_tcd_layer_t>())
+                .collect();
+            let p = v.as_mut_ptr();
+            core::mem::forget(v);
+            (*p_code_block).layers = p;
         }
         if (*p_code_block).passes.is_null() {
-            (*p_code_block).passes =
-                opj_calloc(100i32 as size_t, core::mem::size_of::<opj_tcd_pass_t>())
-                    as *mut opj_tcd_pass_t;
-            if (*p_code_block).passes.is_null() {
-                return 0i32;
-            }
+            let mut v: Vec<opj_tcd_pass_t> = (0..TCD_ENC_CBLK_PASSES_CAP)
+                .map(|_| core::mem::zeroed::<opj_tcd_pass_t>())
+                .collect();
+            let p = v.as_mut_ptr();
+            core::mem::forget(v);
+            (*p_code_block).passes = p;
         }
         1i32
     }
@@ -2711,12 +2714,22 @@ fn opj_tcd_code_block_enc_deallocate(mut p_precinct: *mut opj_tcd_precinct_t) {
                     (*l_code_block).data = std::ptr::null_mut::<OPJ_BYTE>()
                 } /* (%8) */
                 if !(*l_code_block).layers.is_null() {
-                    opj_free((*l_code_block).layers as *mut core::ffi::c_void);
-                    (*l_code_block).layers = std::ptr::null_mut::<opj_tcd_layer_t>()
+                    let p = (*l_code_block).layers;
+                    (*l_code_block).layers = std::ptr::null_mut::<opj_tcd_layer_t>();
+                    drop(Vec::from_raw_parts(
+                        p,
+                        TCD_ENC_CBLK_LAYERS_CAP,
+                        TCD_ENC_CBLK_LAYERS_CAP,
+                    ));
                 }
                 if !(*l_code_block).passes.is_null() {
-                    opj_free((*l_code_block).passes as *mut core::ffi::c_void);
-                    (*l_code_block).passes = std::ptr::null_mut::<opj_tcd_pass_t>()
+                    let p = (*l_code_block).passes;
+                    (*l_code_block).passes = std::ptr::null_mut::<opj_tcd_pass_t>();
+                    drop(Vec::from_raw_parts(
+                        p,
+                        TCD_ENC_CBLK_PASSES_CAP,
+                        TCD_ENC_CBLK_PASSES_CAP,
+                    ));
                 }
                 l_code_block = l_code_block.offset(1);
                 cblkno += 1;

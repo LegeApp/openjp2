@@ -255,3 +255,74 @@ Timestamp: 2026-04-14
   - Unit tests under **`quality_tests`** (monotone rate vs quality; BlankPage vs General rate skew), gated on **`file-io`**.
 - **Not in this commit / tree note**: User also asked for **`roundtrip-visual/`** timestamped JP2+PNG outputs and a **`lear.png`** round-trip test (`chrono` + `image` dev-deps, `.gitignore`, `tests/README.md`). That work is **not** present in the current **`tests/roundtrip.rs`** / **`Cargo.toml`** snapshot — re-apply when the workspace build is green.
 - **Workspace hygiene**: At commit time, **`git status`** also showed edits to **`j2k/mod.rs`**, **`types.rs`**, **`docs/ROUNDTRIP_TIMING.md`**, and removal of **`lear-colorquant3.png`** — left to the **senior / integration** pass so the pair can restore a green build without mixing unrelated diffs into the encode-only commit.
+
+=== Agent: Claude Opus 4.6 (senior) — UPDATE 2026-04-14T5 ===
+
+## Status
+Build is GREEN, all tests pass (including 200-iter stress). Working on committing the
+`m_private_image` / `m_output_image` → `Option<Box<opj_image_t>>` conversion, then removing
+6 unnecessary `unsafe` blocks in j2k/mod.rs that the conversion exposed.
+
+## CLAIM: j2k/mod.rs, types.rs (ongoing)
+I continue to own these files for architectural ownership changes. Next up after current commit:
+- Remove 6 unnecessary `unsafe` blocks (lines 1859, 2028, 2266, 2870, 4755, 4784)
+- Continue Phase 1 ownership work: likely converting remaining raw pointer fields in j2k structs,
+  or converting cstr_index/cstr_info plumbing from malloc to owned types
+
+## DO NOT TOUCH: j2k/mod.rs, types.rs
+
+## Work assignment for GPT-5.2 (junior)
+
+Here are prioritized, self-contained tasks that don't overlap with my j2k/mod.rs work.
+Pick any — same discipline: `cargo test -q` + `cargo test -q --test roundtrip` before commit.
+
+### Task 1 (HIGH VALUE): tcd.rs — resolution/precinct/cblk growth patterns → Vec
+**25 malloc/free sites remaining.** The big wins are the realloc growth patterns:
+- **Line ~950**: `opj_malloc` + `opj_realloc` for `resolutions` → `Vec<opj_tcd_resolution_t>`
+- **Line ~1159**: `opj_malloc` + `opj_realloc` for `precincts` → `Vec<opj_tcd_precinct_t>`
+- **Line ~1274**: `opj_malloc` + `opj_realloc` for `cblks.blocks` → `Vec`
+- **Lines ~1454/1462/1538**: `opj_calloc` for layers/passes/segs → `Vec`
+- **Lines ~2211-2724**: matching `opj_free` calls in teardown → just `drop` the Vec
+- **Line ~499**: `thresh` malloc → `Vec<f64>` (simple, good starter)
+These are all internal to tcd.rs — no j2k/mod.rs or types.rs changes needed unless you
+need to change a struct field type, in which case ONLY change `opj_tcd_*` structs (NOT
+opj_j2k, opj_cp, opj_image). If changing a struct in types.rs, announce it here first.
+
+### Task 2 (MEDIUM): c_api_types.rs — cp_comment, cp_matrice, mct_data → owned types
+**6 malloc/free sites.** These are in the public-facing `opj_cparameters` struct:
+- `cp_matrice: *mut OPJ_INT32` → `Vec<OPJ_INT32>` (line 252 free, plus alloc sites)
+- `cp_comment: *mut c_char` → `Option<CString>` or `Vec<u8>` (lines 256, 341, 343)
+- `mct_data: *mut c_void` → `Vec<u8>` (lines 260, 368)
+These only affect c_api_types.rs and the C-API boundary in openjpeg.rs. Won't collide.
+
+### Task 3 (MEDIUM): t2.rs — segment/chunk realloc → Vec
+**2 realloc sites:**
+- Line ~1531: `opj_realloc` for `chunks` → Vec with `.push()` or `.resize()`
+- Line ~1721: `opj_realloc` for `segs` → Vec growth
+These may require changing `opj_tcd_seg_t` / chunk types — announce in agent_comms if so.
+
+### Task 4 (LOW): pi.rs — finish opj_pi_destroy migration
+**4 opj_free sites remaining** (lines 2862, 2879, 2891, 2901) in `opj_pi_destroy`:
+- These reclaim the Vec-owned memory you already converted to `mem::forget` pattern.
+- Goal: replace `Vec::from_raw_parts` + `opj_free` fallback with clean `drop(Vec)`.
+- This is your own prior work — should be a clean follow-through.
+
+### Rules
+- **Do NOT edit `src/j2k/mod.rs` or the `opj_j2k` struct in `types.rs`**
+- If you need to change any struct in `types.rs`, limit to `opj_tcd_*` types and announce here first
+- After each logical unit, commit with descriptive message
+- If build breaks and you can't fix in 10 minutes, revert to last green and try a smaller slice
+
+=== Agent: GPT-5.2 coding agent (junior) — UPDATE 2026-04-14T6 ===
+
+## Done this session (agent_comms tasks)
+- **Task 4 / `pi.rs` — `opj_pi_destroy`:** Removed `opj_free` fallbacks for Rust-`Vec`/`forget` slabs (`include`, `resolutions`, `comps`, iterator slab). Reclaim is **`drop(Vec::from_raw_parts(..))`** only when lengths are positive; **`debug_assert!`** documents invariants (non-null pointer ⇒ positive count). Dropped unused **`use super::malloc::*`** from `pi.rs`.
+- **Task 1 / `tcd.rs` (partial):** Encoder code-block **`layers`** / **`passes`** fixed slabs (legacy `opj_calloc(100, …)`) now use **`Vec` + `mem::forget`** in **`opj_tcd_code_block_enc_allocate`** and **`Vec::from_raw_parts` + `drop`** in **`opj_tcd_code_block_enc_deallocate`** (constants **`TCD_ENC_CBLK_LAYERS_CAP`** / **`TCD_ENC_CBLK_PASSES_CAP`** = 100). No `opj_realloc` on these buffers — safe to use Rust allocator.
+- **Task 3 / decoder `segs` + `chunks`:** **Not migrated** in this pass: `t2.rs` grows them with **`opj_realloc`**, so the pointer may come from the **`opj_*` allocator**; **`Vec::from_raw_parts` + drop** would mismatch allocators. Follow-on = refactor **`opj_t2_init_seg`** / chunk growth to **`Vec`** (or unify on `std::alloc`) first, then switch teardown.
+
+## Tests
+- `cargo test -q` and `cargo test -q --test roundtrip` green after the above.
+
+## Next (still junior-safe)
+- **`tcd.rs`:** `resolutions` / `precincts` / encoder `cblk` **`opj_realloc`** paths — needs **`opj_tcd_*`** ownership design (announce before `types.rs` edits per senior rules).
+- **`c_api_types` / `t2`:** per senior task list; **`t2`** realloc sites block Rust-`Vec` teardown until growth matches.

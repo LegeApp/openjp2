@@ -3,8 +3,6 @@ use super::j2k::*;
 use super::math::*;
 use super::openjpeg::*;
 
-use super::malloc::*;
-
 pub type T2_MODE = core::ffi::c_uint;
 pub const FINAL_PASS: T2_MODE = 1;
 pub const THRESH_CALC: T2_MODE = 0;
@@ -2856,10 +2854,12 @@ pub(crate) fn opj_pi_destroy(mut p_pi: *mut opj_pi_iterator_t, mut p_nb_elements
                 let len = (*p_pi).include_size as usize;
                 let ptr = (*p_pi).include;
                 (*p_pi).include = std::ptr::null_mut::<OPJ_INT16>();
+                debug_assert!(
+                    len > 0,
+                    "include_size must be >0 when include is non-null (Vec-forget contract)"
+                );
                 if len > 0 {
                     drop(Vec::from_raw_parts(ptr, len, len));
-                } else {
-                    opj_free(ptr as *mut core::ffi::c_void);
                 }
             }
             pino = 0 as OPJ_UINT32;
@@ -2873,10 +2873,12 @@ pub(crate) fn opj_pi_destroy(mut p_pi: *mut opj_pi_iterator_t, mut p_nb_elements
                             let pres = (*l_current_component).resolutions;
                             (*l_current_component).resolutions =
                                 std::ptr::null_mut::<opj_pi_resolution_t>();
+                            debug_assert!(
+                                nres > 0,
+                                "numresolutions must be > 0 when resolutions is non-null"
+                            );
                             if nres > 0 {
                                 drop(Vec::from_raw_parts(pres, nres, nres));
-                            } else {
-                                opj_free(pres as *mut core::ffi::c_void);
                             }
                         }
                         l_current_component = l_current_component.offset(1);
@@ -2885,20 +2887,24 @@ pub(crate) fn opj_pi_destroy(mut p_pi: *mut opj_pi_iterator_t, mut p_nb_elements
                     let ncomp = (*l_current_pi).numcomps as usize;
                     let pcomps = (*l_current_pi).comps;
                     (*l_current_pi).comps = std::ptr::null_mut::<opj_pi_comp_t>();
+                    debug_assert!(
+                        ncomp > 0,
+                        "numcomps must be > 0 when comps is non-null"
+                    );
                     if ncomp > 0 {
                         drop(Vec::from_raw_parts(pcomps, ncomp, ncomp));
-                    } else if !pcomps.is_null() {
-                        opj_free(pcomps as *mut core::ffi::c_void);
                     }
                 }
                 l_current_pi = l_current_pi.offset(1);
                 pino += 1;
             }
             let nb = p_nb_elements as usize;
+            debug_assert!(
+                nb > 0,
+                "opj_pi_destroy: nb_elements should match opj_pi_create bound (>0) when p_pi is valid"
+            );
             if nb > 0 {
                 drop(Vec::from_raw_parts(p_pi, nb, nb));
-            } else if !p_pi.is_null() {
-                opj_free(p_pi as *mut core::ffi::c_void);
             }
         };
     }
