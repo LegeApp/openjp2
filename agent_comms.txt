@@ -228,4 +228,9 @@ Timestamp: 2026-04-14
 
 ## Next candidates (no mod.rs)
 - More **`tcd.rs`** `malloc`/`realloc` growth sites (resolution / precinct / code-block trees) in small slices.
-- **`pi.rs`**: `include` / `opj_pi_create` trees still use `calloc`+`opj_free` via `opj_pi_destroy`; larger refactor would need owned buffers or coordinated `types` changes.
+- **`pi.rs`**: `opj_pi_create` iterator slab + per-comp `resolutions` still `calloc`/`opj_free`; `include` buffer is now Rust-`Vec` (see below).
+
+## Update2026-04-14 (junior)
+- **`types.rs` / `tcd.rs`**: `opj_tcd.used_component` decode mask is owned in **`used_component_owned: Option<Vec<OPJ_BOOL>>`**; `Drop` clears it (no `opj_free`). `opj_tcd` gets **manual `Clone`** so `used_component` is re-pointed into the cloned `Vec` (field-level fix for `opj_j2k: Clone`). `opj_tcd::new` no longer uses `..Default::default()` (E0509 with `Drop`).
+- **`pi.rs`**: packet-iterator **`include`** buffer: `opj_calloc` → `Vec` + `mem::forget` + **`Vec::from_raw_parts`** in `opj_pi_destroy` (still one free for shared buffer across POC iterators; `len==0` + non-null falls back to `opj_free`).
+- Tests: `cargo test -q`, `cargo test -q --test roundtrip` green.

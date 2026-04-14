@@ -24,18 +24,17 @@ extern "C" {
 /* ----------------------------------------------------------------------- */
 impl opj_tcd {
     pub fn new(m_is_decoder: bool) -> Self {
-        Self {
-            m_is_decoder,
-            tcd_image: Default::default(),
-            ..Default::default()
-        }
+        let mut s = Self::default();
+        s.m_is_decoder = m_is_decoder;
+        s
     }
 }
 
 impl Drop for opj_tcd {
     fn drop(&mut self) {
         opj_tcd_free_tile(self);
-        opj_free(self.used_component as *mut core::ffi::c_void);
+        self.used_component_owned = None;
+        self.used_component = std::ptr::null_mut();
     }
 }
 
@@ -1772,22 +1771,18 @@ pub(crate) fn opj_tcd_decode_tile(
         p_tcd.win_x1 = win_x1;
         p_tcd.win_y1 = win_y1;
         p_tcd.whole_tile_decoding = 1i32;
-        opj_free(p_tcd.used_component as *mut core::ffi::c_void);
+        p_tcd.used_component_owned = None;
         p_tcd.used_component = std::ptr::null_mut::<OPJ_BOOL>();
         if numcomps_to_decode != 0 {
-            let mut used_component = opj_calloc(
-                core::mem::size_of::<OPJ_BOOL>(),
-                (*p_tcd.image).numcomps as size_t,
-            ) as *mut OPJ_BOOL;
-            if used_component.is_null() {
-                return 0i32;
-            }
+            let n = (*p_tcd.image).numcomps as usize;
+            let mut used_vec = vec![0 as OPJ_BOOL; n];
             compno = 0 as OPJ_UINT32;
             while compno < numcomps_to_decode {
-                *used_component.offset(*comps_indices.offset(compno as isize) as isize) = 1i32;
+                used_vec[*comps_indices.offset(compno as isize) as usize] = 1i32;
                 compno += 1;
             }
-            p_tcd.used_component = used_component
+            p_tcd.used_component = used_vec.as_mut_ptr();
+            p_tcd.used_component_owned = Some(used_vec);
         }
         compno = 0 as OPJ_UINT32;
         while compno < (*p_tcd.image).numcomps {

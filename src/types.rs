@@ -543,7 +543,6 @@ impl opj_j2k {
     }
 }
 
-#[derive(Clone)]
 pub(crate) struct opj_tcd {
     pub tp_pos: OPJ_INT32,
     pub tp_num: OPJ_UINT32,
@@ -561,7 +560,39 @@ pub(crate) struct opj_tcd {
     pub win_x1: OPJ_UINT32,
     pub win_y1: OPJ_UINT32,
     pub whole_tile_decoding: OPJ_BOOL,
+    /// When `Some`, `used_component` borrows this `Vec` (decode-time component mask).
+    pub used_component_owned: Option<alloc::vec::Vec<OPJ_BOOL>>,
     pub used_component: *mut OPJ_BOOL,
+}
+
+impl Clone for opj_tcd {
+    fn clone(&self) -> Self {
+        let mut used_component_owned = self.used_component_owned.clone();
+        let used_component = used_component_owned
+            .as_mut()
+            .map(|v| v.as_mut_ptr())
+            .unwrap_or(std::ptr::null_mut());
+        Self {
+            tp_pos: self.tp_pos,
+            tp_num: self.tp_num,
+            cur_tp_num: self.cur_tp_num,
+            cur_totnum_tp: self.cur_totnum_tp,
+            cur_pino: self.cur_pino,
+            tcd_image: self.tcd_image.clone(),
+            image: self.image,
+            cp: self.cp,
+            tcp: self.tcp,
+            tcd_tileno: self.tcd_tileno,
+            m_is_decoder: self.m_is_decoder,
+            win_x0: self.win_x0,
+            win_y0: self.win_y0,
+            win_x1: self.win_x1,
+            win_y1: self.win_y1,
+            whole_tile_decoding: self.whole_tile_decoding,
+            used_component_owned,
+            used_component,
+        }
+    }
 }
 
 impl Default for opj_tcd {
@@ -583,6 +614,7 @@ impl Default for opj_tcd {
             win_x1: Default::default(),
             win_y1: Default::default(),
             whole_tile_decoding: Default::default(),
+            used_component_owned: None,
             used_component: std::ptr::null_mut(),
         }
     }

@@ -2107,10 +2107,15 @@ pub(crate) fn opj_pi_create_decode(
         {
             (*l_current_pi).include_size =
                 (*l_tcp).numlayers.wrapping_add(1u32).wrapping_mul(l_step_l);
-            (*l_current_pi).include = opj_calloc(
-                (*l_current_pi).include_size as size_t,
-                core::mem::size_of::<OPJ_INT16>(),
-            ) as *mut OPJ_INT16
+            let include_len = (*l_current_pi).include_size as usize;
+            if include_len == 0 {
+                (*l_current_pi).include = std::ptr::null_mut::<OPJ_INT16>();
+            } else {
+                let mut include_vec = vec![0 as OPJ_INT16; include_len];
+                let include_ptr = include_vec.as_mut_ptr();
+                core::mem::forget(include_vec);
+                (*l_current_pi).include = include_ptr;
+            }
         }
         if (*l_current_pi).include.is_null() {
             /* l_tmp_data / l_tmp_ptr point into local Vecs; do not opj_free them */
@@ -2352,10 +2357,15 @@ pub(crate) fn opj_pi_initialise_encode(
         l_current_pi = l_pi;
         /* memory allocation for include*/
         (*l_current_pi).include_size = (*l_tcp).numlayers.wrapping_mul(l_step_l);
-        (*l_current_pi).include = opj_calloc(
-            (*l_current_pi).include_size as size_t,
-            core::mem::size_of::<OPJ_INT16>(),
-        ) as *mut OPJ_INT16;
+        let include_len = (*l_current_pi).include_size as usize;
+        if include_len == 0 {
+            (*l_current_pi).include = std::ptr::null_mut::<OPJ_INT16>();
+        } else {
+            let mut include_vec = vec![0 as OPJ_INT16; include_len];
+            let include_ptr = include_vec.as_mut_ptr();
+            core::mem::forget(include_vec);
+            (*l_current_pi).include = include_ptr;
+        }
         if (*l_current_pi).include.is_null() {
             opj_pi_destroy(l_pi, l_bound);
             return std::ptr::null_mut::<opj_pi_iterator_t>();
@@ -2826,8 +2836,14 @@ pub(crate) fn opj_pi_destroy(mut p_pi: *mut opj_pi_iterator_t, mut p_nb_elements
         let mut l_current_pi = p_pi;
         if !p_pi.is_null() {
             if !(*p_pi).include.is_null() {
-                opj_free((*p_pi).include as *mut core::ffi::c_void);
-                (*p_pi).include = std::ptr::null_mut::<OPJ_INT16>()
+                let len = (*p_pi).include_size as usize;
+                let ptr = (*p_pi).include;
+                (*p_pi).include = std::ptr::null_mut::<OPJ_INT16>();
+                if len > 0 {
+                    drop(Vec::from_raw_parts(ptr, len, len));
+                } else {
+                    opj_free(ptr as *mut core::ffi::c_void);
+                }
             }
             pino = 0 as OPJ_UINT32;
             while pino < p_nb_elements {
