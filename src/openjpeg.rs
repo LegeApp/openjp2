@@ -706,13 +706,90 @@ pub unsafe fn opj_stream_create_file_stream(
 #[no_mangle]
 pub unsafe fn opj_image_data_alloc(mut size: OPJ_SIZE_T) -> *mut core::ffi::c_void {
     /* printf("opj_image_data_alloc %p\n", ret); */
-    opj_aligned_malloc(size)
+    #[cfg(feature = "std")]
+    {
+        use std::alloc::{alloc, Layout};
+
+        #[repr(C)]
+        struct Header {
+            base: *mut u8,
+            total: usize,
+            layout_align: usize,
+        }
+
+        #[inline]
+        const fn align_up(value: usize, align: usize) -> usize {
+            (value + (align - 1)) & !(align - 1)
+        }
+
+        if size == 0 {
+            return std::ptr::null_mut();
+        }
+
+        // Keep OpenJPEG's historical 16-byte alignment for image buffers.
+        let user_align = 16usize;
+        let header_size = core::mem::size_of::<Header>();
+        let layout_align = user_align.max(core::mem::align_of::<Header>());
+        let total = header_size
+            .saturating_add(size as usize)
+            .saturating_add(user_align - 1);
+        let layout = match Layout::from_size_align(total, layout_align) {
+            Ok(l) => l,
+            Err(_) => return std::ptr::null_mut(),
+        };
+
+        let base = alloc(layout);
+        if base.is_null() {
+            return std::ptr::null_mut();
+        }
+
+        let user = align_up(base as usize + header_size, user_align) as *mut u8;
+        let header_ptr = user.sub(header_size) as *mut Header;
+        (*header_ptr) = Header {
+            base,
+            total,
+            layout_align,
+        };
+        return user as *mut core::ffi::c_void;
+    }
+
+    #[cfg(not(feature = "std"))]
+    {
+        opj_aligned_malloc(size)
+    }
 }
 
 #[no_mangle]
 pub unsafe fn opj_image_data_free(mut ptr: *mut core::ffi::c_void) {
     /* printf("opj_image_data_free %p\n", ptr); */
-    opj_aligned_free(ptr);
+    #[cfg(feature = "std")]
+    {
+        use std::alloc::{dealloc, Layout};
+
+        #[repr(C)]
+        struct Header {
+            base: *mut u8,
+            total: usize,
+            layout_align: usize,
+        }
+
+        if ptr.is_null() {
+            return;
+        }
+
+        let header_ptr = (ptr as *mut u8).sub(core::mem::size_of::<Header>()) as *mut Header;
+        let base = (*header_ptr).base;
+        let total = (*header_ptr).total;
+        let layout_align = (*header_ptr).layout_align;
+        let layout = Layout::from_size_align_unchecked(total, layout_align);
+        dealloc(base, layout);
+        return;
+    }
+
+    #[cfg(not(feature = "std"))]
+    {
+        opj_aligned_free(ptr);
+    }
 }
 
 /* Stub implementation */
