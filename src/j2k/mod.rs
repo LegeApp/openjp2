@@ -7155,13 +7155,22 @@ pub(crate) fn opj_j2k_setup_encoder(
         (*cp).rsiz = parameters.rsiz;
 
         if parameters.cp_fixed_alloc != 0 {
-            (*cp).m_specific_param.enc_mut().m_quality_layer_alloc_strategy =
+            (*cp)
+                .m_specific_param
+                .enc_mut()
+                .m_quality_layer_alloc_strategy =
                 J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::FIXED_LAYER;
         } else if parameters.cp_fixed_quality != 0 {
-            (*cp).m_specific_param.enc_mut().m_quality_layer_alloc_strategy =
+            (*cp)
+                .m_specific_param
+                .enc_mut()
+                .m_quality_layer_alloc_strategy =
                 J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::FIXED_DISTORTION_RATIO;
         } else {
-            (*cp).m_specific_param.enc_mut().m_quality_layer_alloc_strategy =
+            (*cp)
+                .m_specific_param
+                .enc_mut()
+                .m_quality_layer_alloc_strategy =
                 J2K_QUALITY_LAYER_ALLOCATION_STRATEGY::RATE_DISTORTION_RATIO;
         }
 
@@ -7790,8 +7799,6 @@ pub(crate) fn opj_j2k_setup_mct_encoding(
         let mut l_mcc_data = std::ptr::null_mut::<opj_simple_mcc_decorrelation_data_t>();
         let mut l_mct_size: OPJ_UINT32 = 0;
         let mut l_nb_elem: OPJ_UINT32 = 0;
-        let mut l_data = std::ptr::null_mut::<OPJ_FLOAT32>();
-        let mut l_current_data = std::ptr::null_mut::<OPJ_FLOAT32>();
         let mut l_tccp = std::ptr::null_mut::<opj_tccp_t>();
         /* preconditions */
         assert!(!p_tcp.is_null());
@@ -7887,28 +7894,20 @@ pub(crate) fn opj_j2k_setup_mct_encoding(
         l_nb_elem = p_image.numcomps;
         l_mct_size = l_nb_elem.wrapping_mul((*l_mct_offset_data).m_element_type.size());
         (*l_mct_offset_data).m_data = alloc::vec![0u8; l_mct_size as usize];
-        l_data = opj_malloc((l_nb_elem as usize).wrapping_mul(core::mem::size_of::<OPJ_FLOAT32>()))
-            as *mut OPJ_FLOAT32;
-        if l_data.is_null() {
-            (*l_mct_offset_data).m_data.clear();
-            return 0i32;
-        }
+        let mut l_data_vec2: Vec<OPJ_FLOAT32> = vec![0.0; l_nb_elem as usize];
         l_tccp = (*p_tcp).tccps.as_mut_ptr();
-        l_current_data = l_data;
         i = 0 as OPJ_UINT32;
         while i < l_nb_elem {
-            let fresh28 = l_current_data;
-            l_current_data = l_current_data.offset(1);
-            *fresh28 = (*l_tccp).m_dc_level_shift as OPJ_FLOAT32;
+            l_data_vec2[i as usize] = (*l_tccp).m_dc_level_shift as OPJ_FLOAT32;
             l_tccp = l_tccp.offset(1);
             i += 1;
         }
         (*l_mct_offset_data).m_element_type.write_from_float(
-            l_data as *const core::ffi::c_void,
+            l_data_vec2.as_ptr() as *const core::ffi::c_void,
             (*l_mct_offset_data).m_data.as_mut_ptr() as *mut core::ffi::c_void,
             l_nb_elem,
         );
-        opj_free(l_data as *mut core::ffi::c_void);
+        drop(l_data_vec2);
         (*l_mct_offset_data).m_data_size = l_mct_size;
         (*p_tcp).m_nb_mct_records = (*p_tcp).m_nb_mct_records.wrapping_add(1);
         if (*p_tcp).m_nb_mcc_records == (*p_tcp).m_nb_max_mcc_records {

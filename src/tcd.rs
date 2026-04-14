@@ -234,12 +234,12 @@ fn opj_tcd_makelayer_fixed(mut tcd: &mut opj_tcd, mut layno: OPJ_UINT32, mut fin
                     k = 0 as OPJ_UINT32;
                     while k < 3u32 {
                         matrice[i as usize][j as usize][k as usize] =
-                            ((*cp).m_specific_param.enc().m_matrice[
-                                i.wrapping_mul((*tilec).numresolutions)
-                                    .wrapping_mul(3u32)
-                                    .wrapping_add(j.wrapping_mul(3u32))
-                                    .wrapping_add(k) as usize
-                            ] as OPJ_FLOAT32
+                            ((*cp).m_specific_param.enc().m_matrice[i
+                                .wrapping_mul((*tilec).numresolutions)
+                                .wrapping_mul(3u32)
+                                .wrapping_add(j.wrapping_mul(3u32))
+                                .wrapping_add(k)
+                                as usize] as OPJ_FLOAT32
                                 * ((*(*(*tcd).image).comps.offset(compno as isize)).prec
                                     as core::ffi::c_double
                                     / 16.0f64) as OPJ_FLOAT32)
@@ -897,9 +897,8 @@ pub(crate) fn opj_tcd_init_tile(
             if (*l_tccp).numresolutions < cp_reduce {
                 (*l_tilec).minimum_num_resolutions = 1 as OPJ_UINT32
             } else {
-                (*l_tilec).minimum_num_resolutions = (*l_tccp)
-                    .numresolutions
-                    .wrapping_sub(cp_reduce)
+                (*l_tilec).minimum_num_resolutions =
+                    (*l_tccp).numresolutions.wrapping_sub(cp_reduce)
             }
             if isEncoder != 0 {
                 let mut l_tile_data_size: OPJ_SIZE_T = 0;
