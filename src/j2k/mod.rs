@@ -12083,9 +12083,8 @@ pub(crate) fn opj_j2k_encode(
         let mut i: OPJ_UINT32 = 0;
         let mut j: OPJ_UINT32 = 0;
         let mut l_nb_tiles: OPJ_UINT32 = 0;
-        let mut l_max_tile_size = 0 as OPJ_SIZE_T;
         let mut l_current_tile_size: OPJ_SIZE_T = 0;
-        let mut l_current_data = std::ptr::null_mut::<OPJ_BYTE>();
+        let mut l_current_data: Vec<u8> = Vec::new();
         let mut l_reuse_data = 0i32;
         /* preconditions */
 
@@ -12096,9 +12095,6 @@ pub(crate) fn opj_j2k_encode(
         i = 0 as OPJ_UINT32;
         while i < l_nb_tiles {
             if opj_j2k_pre_write_tile(p_j2k, i, p_stream, p_manager) == 0 {
-                if !l_current_data.is_null() {
-                    opj_free(l_current_data as *mut core::ffi::c_void);
-                }
                 return 0i32;
             }
             /* if we only have one tile, then simply set tile component data equal to image component data */
@@ -12116,47 +12112,19 @@ pub(crate) fn opj_j2k_encode(
                         EVT_ERROR,
                         "Error allocating tile component data.",
                     );
-                    if !l_current_data.is_null() {
-                        opj_free(l_current_data as *mut core::ffi::c_void);
-                    }
                     return 0i32;
                 }
                 j += 1;
             }
             l_current_tile_size = opj_tcd_get_encoder_input_buffer_size(&mut p_j2k.m_tcd);
             if l_reuse_data == 0 {
-                if l_current_tile_size > l_max_tile_size {
-                    let mut l_new_current_data = opj_realloc(
-                        l_current_data as *mut core::ffi::c_void,
-                        l_current_tile_size,
-                    ) as *mut OPJ_BYTE;
-                    if l_new_current_data.is_null() {
-                        if !l_current_data.is_null() {
-                            opj_free(l_current_data as *mut core::ffi::c_void);
-                        }
-                        event_msg!(
-                            p_manager,
-                            EVT_ERROR,
-                            "Not enough memory to encode all tiles\n",
-                        );
-                        return 0i32;
-                    }
-                    l_current_data = l_new_current_data;
-                    l_max_tile_size = l_current_tile_size
-                }
-                if l_current_data.is_null() {
-                    /* Should not happen in practice, but will avoid Coverity to */
-                    /* complain about a null pointer dereference */
-                    panic!("");
-                    // C: assert(0);
+                if l_current_tile_size > l_current_data.len() {
+                    l_current_data.resize(l_current_tile_size, 0);
                 }
                 /* copy image data (32 bit) to l_current_data as contiguous, all-component, zero offset buffer */
                 /* 32 bit components @ 8 bit precision get converted to 8 bit */
                 /* 32 bit components @ 16 bit precision get converted to 16 bit */
-                let p_data = std::slice::from_raw_parts_mut(
-                    l_current_data as *mut u8,
-                    l_current_tile_size as usize,
-                );
+                let p_data = &mut l_current_data[..l_current_tile_size];
                 opj_j2k_get_tile_data(&mut p_j2k.m_tcd, p_data);
                 /* now copy this data into the tile component */
                 if opj_tcd_copy_tile_data(&mut p_j2k.m_tcd, p_data) == 0 {
@@ -12165,20 +12133,13 @@ pub(crate) fn opj_j2k_encode(
                         EVT_ERROR,
                         "Size mismatch between tile data and sent data.",
                     );
-                    opj_free(l_current_data as *mut core::ffi::c_void);
                     return 0i32;
                 }
             }
             if opj_j2k_post_write_tile(p_j2k, p_stream, p_manager) == 0 {
-                if !l_current_data.is_null() {
-                    opj_free(l_current_data as *mut core::ffi::c_void);
-                }
                 return 0i32;
             }
             i += 1;
-        }
-        if !l_current_data.is_null() {
-            opj_free(l_current_data as *mut core::ffi::c_void);
         }
         1i32
     }
