@@ -363,18 +363,8 @@ pub(crate) fn opj_t2_decode_packets(
                 opj_pi_destroy(l_pi, l_nb_pocs);
                 return 0i32;
             }
-            first_pass_failed = opj_malloc(
-                ((*l_image).numcomps as usize).wrapping_mul(core::mem::size_of::<OPJ_BOOL>()),
-            ) as *mut OPJ_BOOL;
-            if first_pass_failed.is_null() {
-                opj_pi_destroy(l_pi, l_nb_pocs);
-                return 0i32;
-            }
-            memset(
-                first_pass_failed as *mut core::ffi::c_void,
-                1i32,
-                ((*l_image).numcomps as usize).wrapping_mul(core::mem::size_of::<OPJ_BOOL>()),
-            );
+            let mut first_pass_failed_vec = vec![1i32; (*l_image).numcomps as usize];
+            first_pass_failed = first_pass_failed_vec.as_mut_ptr();
             while opj_pi_next(l_current_pi) != 0 {
                 let mut skip_packet = 0i32;
                 log::debug!(
@@ -458,7 +448,6 @@ pub(crate) fn opj_t2_decode_packets(
                     ) == 0
                     {
                         opj_pi_destroy(l_pi, l_nb_pocs);
-                        opj_free(first_pass_failed as *mut core::ffi::c_void);
                         return 0i32;
                     }
                     l_img_comp = &mut *(*l_image).comps.offset((*l_current_pi).compno as isize)
@@ -480,7 +469,6 @@ pub(crate) fn opj_t2_decode_packets(
                     ) == 0
                     {
                         opj_pi_destroy(l_pi, l_nb_pocs);
-                        opj_free(first_pass_failed as *mut core::ffi::c_void);
                         return 0i32;
                     }
                 }
@@ -502,7 +490,6 @@ pub(crate) fn opj_t2_decode_packets(
                     (p_max_len as core::ffi::c_uint).wrapping_sub(l_nb_bytes_read) as OPJ_UINT32
             }
             l_current_pi = l_current_pi.offset(1);
-            opj_free(first_pass_failed as *mut core::ffi::c_void);
             pino += 1;
         }
         /* INDEX >> */
