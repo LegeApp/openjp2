@@ -5,7 +5,111 @@ use openjp2::openjpeg::{
 };
 #[cfg(feature = "profiler")] use openjp2::profiler; // profiling access
 use std::ffi::{c_char, c_void, CStr};
+use std::path::Path;
+use std::process::Command;
+use std::time::Instant;
 use tempfile::NamedTempFile;
+
+const ROUNDTRIP_TIMING_DOC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/ROUNDTRIP_TIMING.md");
+
+fn git_head_short() -> String {
+    Command::new("git")
+        .args(["rev-parse", "--short=12", "HEAD"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+fn git_head_commit_date() -> String {
+    Command::new("git")
+        .args(["log", "-1", "--format=%ci"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+/// Writes `docs/ROUNDTRIP_TIMING.md` when `UPDATE_ROUNDTRIP_TIMING=1` (see `docs/TEST_GATES.md`).
+fn maybe_write_roundtrip_timing_doc(encode_ms: f64, decode_ms: f64, total_ms: f64) {
+    if std::env::var("UPDATE_ROUNDTRIP_TIMING").ok().as_deref() != Some("1") {
+        return;
+    }
+    let commit = git_head_short();
+    let commit_date = git_head_commit_date();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let recorded = format!(
+        "{sec}.{ms:03} (seconds since UNIX epoch, wall clock when test ran)",
+        sec = now.as_secs(),
+        ms = now.subsec_millis()
+    );
+
+    let body = format!(
+        r#"# Round-trip encode/decode timing
+
+This file tracks **wall-clock time** for the main integration round-trip (`encode_decode_roundtrip` in `tests/roundtrip.rs`): **64×64 RGB**, lossless JP2, file-backed stream.
+
+It is meant to spot **performance trends** (improvements or regressions) while the codebase becomes safer and more idiomatic. Timings vary by machine, CPU governor, and load—compare **on the same host** over commits.
+
+## How to refresh
+
+From the crate root, after a successful run:
+
+```powershell
+$env:UPDATE_ROUNDTRIP_TIMING="1"
+cargo test -q --test roundtrip encode_decode_roundtrip -- --nocapture
+```
+
+Then commit this file together with the code change you are measuring (or when you intentionally snapshot performance).
+
+The **Git commit** field is **HEAD when this file was generated** (see also **Commit date**).
+
+---
+
+## Latest snapshot
+
+| Field | Value |
+|-------|-------|
+| **Git commit** | `{commit}` |
+| **Commit date (author)** | `{commit_date}` |
+| **Recorded at (wall)** | `{recorded}` |
+| **Test** | `encode_decode_roundtrip` |
+| **Image** | 64×64×3 RGB, `numresolution=3`, 1 layer, lossless, MCT off |
+| **Encode** | {encode_ms:.3} ms |
+| **Decode** | {decode_ms:.3} ms |
+| **Total** | {total_ms:.3} ms |
+
+### Notes
+
+- Encode: `setup_encoder` through `flush` (excludes temp file creation).
+- Decode: open file → `end_decompress` (excludes dropping codecs/streams after).
+"#,
+        commit = commit,
+        commit_date = commit_date,
+        recorded = recorded,
+        encode_ms = encode_ms,
+        decode_ms = decode_ms,
+        total_ms = total_ms,
+    );
+    if let Err(e) = std::fs::write(Path::new(ROUNDTRIP_TIMING_DOC), body) {
+        eprintln!("[roundtrip] failed to write {}: {}", ROUNDTRIP_TIMING_DOC, e);
+    } else {
+        eprintln!(
+            "[roundtrip] wrote timing snapshot to docs/ROUNDTRIP_TIMING.md (commit {})",
+            commit
+        );
+    }
+}
 
 extern "C" fn log_info(msg: *const c_char, _data: *mut c_void) {
     unsafe { eprintln!("[INFO] {}", CStr::from_ptr(msg).to_string_lossy()); }
@@ -82,14 +186,17 @@ fn encode_decode_roundtrip() {
     enc_params.cp_disto_alloc = 0;
     // Disable MCT so decoded RGB components match input components directly.
     enc_params.tcp_mct = 0;
+    let t_enc0 = Instant::now();
     assert_ne!(codec.setup_encoder(&mut enc_params, &mut image), 0);
     assert_ne!(codec.start_compress(&mut image, &mut enc_stream), 0);
     assert_ne!(codec.encode(&mut enc_stream), 0);
     assert_ne!(codec.end_compress(&mut enc_stream), 0);
     enc_stream.flush().unwrap();
+    let encode_ms = t_enc0.elapsed().as_secs_f64() * 1000.0;
 
     drop(enc_stream); // close file for reading
 
+    let t_dec0 = Instant::now();
     let mut dec_stream = Stream::new_file(out_path, 1 << 20, true).unwrap();
     let mut dec_codec = Codec::new_decoder(CODEC_FORMAT::OPJ_CODEC_JP2).unwrap();
     dec_codec.set_info_handler(Some(log_info), std::ptr::null_mut());
@@ -101,6 +208,13 @@ fn encode_decode_roundtrip() {
     let mut decoded = dec_codec.read_header(&mut dec_stream).expect("read_header");
     assert_ne!(dec_codec.decode(&mut dec_stream, &mut decoded), 0);
     assert_ne!(dec_codec.end_decompress(&mut dec_stream), 0);
+    let decode_ms = t_dec0.elapsed().as_secs_f64() * 1000.0;
+
+    let total_ms = encode_ms + decode_ms;
+    eprintln!(
+        "[roundtrip] encode_decode_roundtrip 64x64 RGB: encode={encode_ms:.3} ms decode={decode_ms:.3} ms total={total_ms:.3} ms"
+    );
+    maybe_write_roundtrip_timing_doc(encode_ms, decode_ms, total_ms);
 
     // Stability assertions (avoid brittle pixel-by-pixel expectations while we harden teardown).
     assert_eq!(decoded.x1 - decoded.x0, width);

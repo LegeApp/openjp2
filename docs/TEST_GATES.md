@@ -44,6 +44,17 @@ cargo test -q --test repeat_encode
 cargo test -q --test roundtrip
 ```
 
+The main test prints **encode / decode / total** wall times (milliseconds) to stderr, e.g. `[roundtrip] encode_decode_roundtrip 64x64 RGB: encode=… ms decode=… ms total=… ms`.
+
+To **refresh** the checked-in snapshot in `docs/ROUNDTRIP_TIMING.md` (timings plus **current `git` HEAD** for trend tracking):
+
+```powershell
+$env:UPDATE_ROUNDTRIP_TIMING="1"
+cargo test -q --test roundtrip encode_decode_roundtrip -- --nocapture
+```
+
+Commit `docs/ROUNDTRIP_TIMING.md` when you want a durable record for that revision (compare on the same machine over time).
+
 ## Phase-boundary gates (run at the end of a larger phase)
 
 ### All features
