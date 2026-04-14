@@ -98,6 +98,20 @@ impl opj_image_comp {
         }
     }
 
+    pub fn take_data_ptr(&mut self) -> *mut OPJ_INT32 {
+        let ptr = self.data;
+        self.data = std::ptr::null_mut();
+        ptr
+    }
+
+    pub fn set_data_ptr(&mut self, ptr: *mut OPJ_INT32) {
+        if self.data == ptr {
+            return;
+        }
+        self.clear_data();
+        self.data = ptr;
+    }
+
     pub fn alloc_data(&mut self) -> bool {
         self.clear_data();
         let data_len = (self.w as usize)

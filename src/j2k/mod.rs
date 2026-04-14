@@ -9597,11 +9597,11 @@ fn opj_j2k_update_image_data(
                     /* If the final image matches the tile buffer, then borrow it */
                     /* directly to save a copy */
                     if (*p_tcd).whole_tile_decoding != 0 {
-                        (*l_img_comp_dest).data = (*l_tilec).data;
-                        (*l_tilec).data = std::ptr::null_mut::<OPJ_INT32>()
+                        (*l_img_comp_dest).set_data_ptr((*l_tilec).data);
+                        (*l_tilec).data = std::ptr::null_mut::<OPJ_INT32>();
                     } else {
-                        (*l_img_comp_dest).data = (*l_tilec).data_win;
-                        (*l_tilec).data_win = std::ptr::null_mut::<OPJ_INT32>()
+                        (*l_img_comp_dest).set_data_ptr((*l_tilec).data_win);
+                        (*l_tilec).data_win = std::ptr::null_mut::<OPJ_INT32>();
                     }
                 } else {
                     if (*l_img_comp_dest).data.is_null() {
@@ -11516,16 +11516,12 @@ fn opj_j2k_decode_tiles(
             /* Transfer TCD data to output image data */
             i = 0 as OPJ_UINT32;
             while i < (*p_j2k.m_output_image).numcomps {
-                opj_image_data_free(
-                    (*(*p_j2k.m_output_image).comps.offset(i as isize)).data
-                        as *mut core::ffi::c_void,
-                );
-                let fresh40 = &mut (*(*p_j2k.m_output_image).comps.offset(i as isize)).data;
-                *fresh40 = (*p_j2k.m_tcd.tcd_image.tiles.comps.offset(i as isize)).data;
+                (*(*p_j2k.m_output_image).comps.offset(i as isize))
+                    .set_data_ptr((*p_j2k.m_tcd.tcd_image.tiles.comps.offset(i as isize)).data);
                 (*(*p_j2k.m_output_image).comps.offset(i as isize)).resno_decoded =
                     (*(*p_j2k.m_tcd.image).comps.offset(i as isize)).resno_decoded;
-                let fresh41 = &mut (*p_j2k.m_tcd.tcd_image.tiles.comps.offset(i as isize)).data;
-                *fresh41 = std::ptr::null_mut::<OPJ_INT32>();
+                (*p_j2k.m_tcd.tcd_image.tiles.comps.offset(i as isize)).data =
+                    std::ptr::null_mut::<OPJ_INT32>();
                 i += 1;
             }
             return 1i32;
@@ -11804,13 +11800,8 @@ fn opj_j2k_move_data_from_codec_to_output_image(
             while compno < p_image.numcomps {
                 (*p_image.comps.offset(compno as isize)).resno_decoded =
                     (*(*p_j2k.m_output_image).comps.offset(compno as isize)).resno_decoded;
-                opj_image_data_free(
-                    (*p_image.comps.offset(compno as isize)).data as *mut core::ffi::c_void,
-                );
-                let fresh46 = &mut (*p_image.comps.offset(compno as isize)).data;
-                *fresh46 = (*(*p_j2k.m_output_image).comps.offset(compno as isize)).data;
-                let fresh47 = &mut (*(*p_j2k.m_output_image).comps.offset(compno as isize)).data;
-                *fresh47 = std::ptr::null_mut::<OPJ_INT32>();
+                let data = (*(*p_j2k.m_output_image).comps.offset(compno as isize)).take_data_ptr();
+                (*p_image.comps.offset(compno as isize)).set_data_ptr(data);
                 compno += 1;
             }
         }
