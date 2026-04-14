@@ -15,6 +15,10 @@ These invariants prevent heap corruption and double-free bugs when mixing Rust a
 
 `opj_cp.comment` is now **`Option<CString>`** (see `types.rs`). The encoder setup copies `opj_cparameters_t::cp_comment` into that `CString`; teardown clears it with `= None` (no `opj_free`). The COM marker writer uses `CString::as_ptr()` / `as_bytes().len()` (same as `strlen` + non-NUL payload bytes).
 
+### In-tree migration: `opj_cp.tcps`
+
+`opj_cp.tcps` is **`Vec<opj_tcp>`** (one element per tile, `tw * th`). Encoder and decoder SIZ setup fill the vector instead of `opj_calloc(n, sizeof(opj_tcp))`. `opj_j2k_cp_destroy` runs `opj_j2k_tcp_destroy` on each tile, then `tcps.clear()` (no single `opj_free` of the tile array). `opj_tcp` has **`Default`** (`zeroed`, matching prior calloc). Raw-pointer call sites use **`&mut (&mut (*cp).tcps)[i]`** where needed for Rust 2024 `dangerous_implicit_autorefs` on `*mut opj_cp_t` paths; `*const opj_cp_t` in `pi` uses a cast to `*mut` for the same pattern.
+
 ## Anti-patterns
 
 - **Rust allocator → C free**: e.g. `CString::into_raw` then `opj_free` on the pointer — **UB / heap corruption**.

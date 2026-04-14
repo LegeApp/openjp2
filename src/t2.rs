@@ -148,7 +148,7 @@ pub(crate) fn opj_t2_encode_packets(
     let mut l_current_pi = std::ptr::null_mut::<opj_pi_iterator_t>();
     let mut l_image = (*p_t2).image;
     let mut l_cp = (*p_t2).cp;
-    let mut l_tcp: *mut opj_tcp_t = &mut *(*l_cp).tcps.offset(p_tile_no as isize) as *mut opj_tcp_t;
+    let mut l_tcp: *mut opj_tcp_t = &mut (&mut (*l_cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
     let mut pocno = if (*l_cp).rsiz as core::ffi::c_int == 0x4i32 {
       2i32
     } else {
@@ -327,7 +327,7 @@ pub(crate) fn opj_t2_decode_packets(
     let mut l_image = (*p_t2).image;
     let mut l_cp = (*p_t2).cp;
     let mut l_tcp: *mut opj_tcp_t =
-      &mut *(*(*p_t2).cp).tcps.offset(p_tile_no as isize) as *mut opj_tcp_t;
+      &mut (&mut (*(*p_t2).cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
     let mut l_nb_bytes_read: OPJ_UINT32 = 0;
     let mut l_nb_pocs = (*l_tcp).numpocs.wrapping_add(1u32);
     let mut l_current_pi = std::ptr::null_mut::<opj_pi_iterator_t>();

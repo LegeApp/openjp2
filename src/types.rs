@@ -522,6 +522,12 @@ pub(crate) struct opj_tcp {
 }
 pub(crate) type opj_tcp_t = opj_tcp;
 
+impl Default for opj_tcp {
+  fn default() -> Self {
+    unsafe { std::mem::zeroed() }
+  }
+}
+
 #[derive(Copy, Clone)]
 pub(crate) struct opj_simple_mcc_decorrelation_data {
   pub m_index: OPJ_UINT32,
@@ -602,7 +608,8 @@ pub(crate) struct opj_cp {
   pub ppm_data_size: OPJ_UINT32,
   pub ppm_store: OPJ_INT32,
   pub ppm_previous: OPJ_INT32,
-  pub tcps: *mut opj_tcp_t,
+  /// One `opj_tcp` per tile (`tw * th`), owned; freed in `opj_j2k_cp_destroy`.
+  pub tcps: alloc::vec::Vec<opj_tcp>,
   pub m_specific_param: C2RustUnnamed_0,
   pub strict: OPJ_BOOL,
   pub ppm: bool,
@@ -632,7 +639,7 @@ impl Default for opj_cp {
       ppm_data_size: 0,
       ppm_store: 0,
       ppm_previous: 0,
-      tcps: std::ptr::null_mut(),
+      tcps: alloc::vec::Vec::new(),
       m_specific_param: unsafe { std::mem::zeroed() },
       strict: 0,
       ppm: false,

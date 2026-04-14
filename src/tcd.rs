@@ -774,7 +774,7 @@ pub(crate) fn opj_tcd_init_tile(
     /* size of data for a tile */
     let mut l_data_size: OPJ_UINT32 = 0; /* tile coordinates */
     l_cp = p_tcd.cp;
-    l_tcp = &mut *(*l_cp).tcps.offset(p_tile_no as isize) as *mut opj_tcp_t;
+    l_tcp = &mut (&mut (*l_cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
     l_tccp = (*l_tcp).tccps;
     l_tilec = p_tcd.tcd_image.tiles.comps;
     l_image = p_tcd.image;
@@ -1537,7 +1537,7 @@ pub(crate) fn opj_tcd_encode_tile(
   unsafe {
     if p_tcd.cur_tp_num == 0u32 {
       p_tcd.tcd_tileno = p_tile_no;
-      p_tcd.tcp = &mut *(*p_tcd.cp).tcps.offset(p_tile_no as isize) as *mut opj_tcp_t;
+      p_tcd.tcp = &mut (&mut (*p_tcd.cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
       /* FIXME _ProfStop(PGROUP_RATE); */
       if !p_cstr_info.is_null() {
         let mut l_num_packs = 0 as OPJ_UINT32;
@@ -1648,7 +1648,7 @@ pub(crate) fn opj_tcd_decode_tile(
     let mut l_data_read: OPJ_UINT32 = 0;
     let mut compno: OPJ_UINT32 = 0;
     p_tcd.tcd_tileno = p_tile_no;
-    p_tcd.tcp = &mut *(*p_tcd.cp).tcps.offset(p_tile_no as isize) as *mut opj_tcp_t;
+    p_tcd.tcp = &mut (&mut (*p_tcd.cp).tcps)[p_tile_no as usize] as *mut opj_tcp_t;
     p_tcd.win_x0 = win_x0;
     p_tcd.win_y0 = win_y0;
     p_tcd.win_x1 = win_x1;
