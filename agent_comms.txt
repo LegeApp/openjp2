@@ -243,3 +243,15 @@ Timestamp: 2026-04-14
 - **`types.rs` / `tcd.rs`**: **`tile_comps_owned: Option<Vec<opj_tcd_tilecomp_t>>`**; **`opj_tcd_init`** builds comps with **`Vec`**, **`opj_tcd_free_tile`** drops **`tile_comps_owned`** instead of **`opj_free(comps)`**. **`Clone`/`Default`** for **`opj_tcd`** keep **`tcd_image.tiles.comps`** aligned with the cloned **`Vec`**.
 - Removed nested **`unsafe`** around **`mem::zeroed`** in the new **`Vec`** builders (fixes **`unused_unsafe`** warnings).
 - Tests: `cargo test -q`, `cargo test -q --test roundtrip` green.
+
+## Update 2026-04-14d (junior) — public encode quality / presets API
+
+- **`src/encode.rs` / `src/lib.rs`**: Added a stable **facade** over OpenJPEG encoder params (JPEG 2000 has no single “quality” scalar; this is a documented, tunable mapping):
+  - **`EncodeQuality`**: `0` = smallest files / most visible loss, **`100`** = lossless (`EncodeQuality::LOSSLESS`).
+  - **`EncodePreset`**: **`#[non_exhaustive]`** hints — `General`, `Photo`, `Text`, `Webpage`, `Illustration`, `BlankPage` — bias decomposition count, reversible vs irreversible wavelet, and a rate multiplier (WebP-style presets, not magic).
+  - **`Rgb8EncodeSettings`**: `quality`, `preset`, optional `irreversible`, `num_decompositions` (clamped 1..=7), optional **`raw_tcp_rate_layer0`** (expert override; skips quality→rate curve). **`apply_to_cparameters`** for custom **`Codec`** setups.
+  - **`encode_rgb8_to_jp2_with_settings`**: RGB8 → JP2 bytes using the above.
+  - **`encode_rgb8_to_jp2_vec`**: behavior preserved; shares **`encode_rgb8_to_jp2_inner`** with the new entry point.
+  - Unit tests under **`quality_tests`** (monotone rate vs quality; BlankPage vs General rate skew), gated on **`file-io`**.
+- **Not in this commit / tree note**: User also asked for **`roundtrip-visual/`** timestamped JP2+PNG outputs and a **`lear.png`** round-trip test (`chrono` + `image` dev-deps, `.gitignore`, `tests/README.md`). That work is **not** present in the current **`tests/roundtrip.rs`** / **`Cargo.toml`** snapshot — re-apply when the workspace build is green.
+- **Workspace hygiene**: At commit time, **`git status`** also showed edits to **`j2k/mod.rs`**, **`types.rs`**, **`docs/ROUNDTRIP_TIMING.md`**, and removal of **`lear-colorquant3.png`** — left to the **senior / integration** pass so the pair can restore a green build without mixing unrelated diffs into the encode-only commit.

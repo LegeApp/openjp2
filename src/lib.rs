@@ -40,7 +40,10 @@ pub mod stream;
 // Export safe API
 pub use c_api_types::*;
 pub use codec::Codec;
-pub use encode::{encode_rgb8_to_jp2_vec, EncodeRgb8Options};
+pub use encode::{
+    encode_rgb8_to_jp2_vec, encode_rgb8_to_jp2_with_settings, EncodePreset, EncodeQuality,
+    EncodeRgb8Options, Rgb8EncodeSettings,
+};
 pub use image::{opj_image, opj_image_comptparm};
 pub use openjpeg::opj_image_comp_t;
 pub use types::{ICCProfile, ICCProfileMut, ICCProfileRef, Stream};
