@@ -38,11 +38,13 @@ fn git_head_commit_date() -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-/// Writes `docs/ROUNDTRIP_TIMING.md` when `UPDATE_ROUNDTRIP_TIMING=1` (see `docs/TEST_GATES.md`).
-fn maybe_write_roundtrip_timing_doc(encode_ms: f64, decode_ms: f64, total_ms: f64) {
-    if std::env::var("UPDATE_ROUNDTRIP_TIMING").ok().as_deref() != Some("1") {
-        return;
-    }
+/// Writes `docs/ROUNDTRIP_TIMING.md` on every successful run when the snapshot **changes**
+/// (encode/decode/total ms at 3 decimal places or `git` HEAD). Skips disk write when unchanged
+/// so `cargo test` does not dirty the tree on identical runs.
+///
+/// Set `ROUNDTRIP_TIMING_FORCE=1` to always rewrite the file. Set `ROUNDTRIP_TIMING_QUIET=1` to
+/// suppress the "updated …" line (timing line on stderr is unchanged).
+fn write_roundtrip_timing_doc_if_changed(encode_ms: f64, decode_ms: f64, total_ms: f64) {
     let commit = git_head_short();
     let commit_date = git_head_commit_date();
     let now = std::time::SystemTime::now()
@@ -54,6 +56,11 @@ fn maybe_write_roundtrip_timing_doc(encode_ms: f64, decode_ms: f64, total_ms: f6
         ms = now.subsec_millis()
     );
 
+    let sig = format!(
+        "{:.3}|{:.3}|{:.3}|{}",
+        encode_ms, decode_ms, total_ms, commit
+    );
+
     let body = format!(
         r#"# Round-trip encode/decode timing
 
@@ -61,22 +68,11 @@ This file tracks **wall-clock time** for the main integration round-trip (`encod
 
 It is meant to spot **performance trends** (improvements or regressions) while the codebase becomes safer and more idiomatic. Timings vary by machine, CPU governor, and load—compare **on the same host** over commits.
 
-## How to refresh
-
-From the crate root, after a successful run:
-
-```powershell
-$env:UPDATE_ROUNDTRIP_TIMING="1"
-cargo test -q --test roundtrip encode_decode_roundtrip -- --nocapture
-```
-
-Then commit this file together with the code change you are measuring (or when you intentionally snapshot performance).
-
-The **Git commit** field is **HEAD when this file was generated** (see also **Commit date**).
-
----
+The test updates this file **automatically** when timings or `git` HEAD change (see HTML comment below). No environment variable is required. Use `ROUNDTRIP_TIMING_FORCE=1` to rewrite even when unchanged.
 
 ## Latest snapshot
+
+<!-- roundtrip-timing-sig:{sig} -->
 
 | Field | Value |
 |-------|-------|
@@ -94,6 +90,7 @@ The **Git commit** field is **HEAD when this file was generated** (see also **Co
 - Encode: `setup_encoder` through `flush` (excludes temp file creation).
 - Decode: open file → `end_decompress` (excludes dropping codecs/streams after).
 "#,
+        sig = sig,
         commit = commit,
         commit_date = commit_date,
         recorded = recorded,
@@ -101,12 +98,23 @@ The **Git commit** field is **HEAD when this file was generated** (see also **Co
         decode_ms = decode_ms,
         total_ms = total_ms,
     );
-    if let Err(e) = std::fs::write(Path::new(ROUNDTRIP_TIMING_DOC), body) {
+
+    let path = Path::new(ROUNDTRIP_TIMING_DOC);
+    let force = std::env::var("ROUNDTRIP_TIMING_FORCE").ok().as_deref() == Some("1");
+    if !force {
+        if let Ok(existing) = std::fs::read_to_string(path) {
+            if existing.contains(&format!("<!-- roundtrip-timing-sig:{sig} -->")) {
+                return;
+            }
+        }
+    }
+
+    if let Err(e) = std::fs::write(path, body) {
         eprintln!("[roundtrip] failed to write {}: {}", ROUNDTRIP_TIMING_DOC, e);
-    } else {
+    } else if std::env::var("ROUNDTRIP_TIMING_QUIET").ok().as_deref() != Some("1") {
         eprintln!(
-            "[roundtrip] wrote timing snapshot to docs/ROUNDTRIP_TIMING.md (commit {})",
-            commit
+            "[roundtrip] updated docs/ROUNDTRIP_TIMING.md ({}, commit {})",
+            sig, commit
         );
     }
 }
@@ -214,7 +222,7 @@ fn encode_decode_roundtrip() {
     eprintln!(
         "[roundtrip] encode_decode_roundtrip 64x64 RGB: encode={encode_ms:.3} ms decode={decode_ms:.3} ms total={total_ms:.3} ms"
     );
-    maybe_write_roundtrip_timing_doc(encode_ms, decode_ms, total_ms);
+    write_roundtrip_timing_doc_if_changed(encode_ms, decode_ms, total_ms);
 
     // Stability assertions (avoid brittle pixel-by-pixel expectations while we harden teardown).
     assert_eq!(decoded.x1 - decoded.x0, width);

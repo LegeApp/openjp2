@@ -4,33 +4,22 @@ This file tracks **wall-clock time** for the main integration round-trip (`encod
 
 It is meant to spot **performance trends** (improvements or regressions) while the codebase becomes safer and more idiomatic. Timings vary by machine, CPU governor, and load—compare **on the same host** over commits.
 
-## How to refresh
-
-From the crate root, after a successful run:
-
-```powershell
-$env:UPDATE_ROUNDTRIP_TIMING="1"
-cargo test -q --test roundtrip encode_decode_roundtrip -- --nocapture
-```
-
-Then commit this file together with the code change you are measuring (or when you intentionally snapshot performance).
-
-The **Git commit** field is **HEAD when this file was generated** (see also **Commit date**).
-
----
+The test updates this file **automatically** when timings or `git` HEAD change (see HTML comment below). No environment variable is required. Use `ROUNDTRIP_TIMING_FORCE=1` to rewrite even when unchanged.
 
 ## Latest snapshot
 
+<!-- roundtrip-timing-sig:5.683|5.427|11.110|1067de7aeeed -->
+
 | Field | Value |
 |-------|-------|
-| **Git commit** | `4155798c2aa7` |
-| **Commit date (author)** | `2026-04-13 21:31:42 -0700` |
-| **Recorded at (wall)** | `1776141111.167 (seconds since UNIX epoch, wall clock when test ran)` |
+| **Git commit** | `1067de7aeeed` |
+| **Commit date (author)** | `2026-04-13 21:33:20 -0700` |
+| **Recorded at (wall)** | `1776142196.222 (seconds since UNIX epoch, wall clock when test ran)` |
 | **Test** | `encode_decode_roundtrip` |
 | **Image** | 64×64×3 RGB, `numresolution=3`, 1 layer, lossless, MCT off |
-| **Encode** | 15.366 ms |
-| **Decode** | 4.907 ms |
-| **Total** | 20.273 ms |
+| **Encode** | 5.683 ms |
+| **Decode** | 5.427 ms |
+| **Total** | 11.110 ms |
 
 ### Notes
 

@@ -46,16 +46,13 @@ cargo test -q --test roundtrip
 
 The main test prints **encode / decode / total** wall times (milliseconds) to stderr, e.g. `[roundtrip] encode_decode_roundtrip 64x64 RGB: encode=… ms decode=… ms total=… ms`.
 
-To **refresh** the checked-in snapshot in `docs/ROUNDTRIP_TIMING.md` (timings plus **current `git` HEAD** for trend tracking):
+The integration test **writes `docs/ROUNDTRIP_TIMING.md` automatically** when the snapshot changes (timings + short `git` hash in an HTML comment). Identical re-runs do not dirty the file. Optional: `ROUNDTRIP_TIMING_FORCE=1` always rewrites; `ROUNDTRIP_TIMING_QUIET=1` suppresses the “updated …” line on stderr.
 
 ```powershell
-$env:UPDATE_ROUNDTRIP_TIMING="1"
 cargo test -q --test roundtrip encode_decode_roundtrip -- --nocapture
 ```
 
-Commit `docs/ROUNDTRIP_TIMING.md` when you want a durable record for that revision (compare on the same machine over time).
-
-**Git commit field:** the table’s **Git commit** is `git rev-parse HEAD` at test run time. A reliable workflow is: **commit your code change first**, then run with `UPDATE_ROUNDTRIP_TIMING=1`, then **commit only** `docs/ROUNDTRIP_TIMING.md`. The hash then matches the tree you intended to benchmark (the commit you just made). If you regenerate after a later `git commit --amend`, run the refresh again so the hash stays accurate.
+Commit `docs/ROUNDTRIP_TIMING.md` when you want a durable record for that revision (compare on the same machine over time). The embedded hash is `git rev-parse --short HEAD` at test run time.
 
 ## Phase-boundary gates (run at the end of a larger phase)
 
