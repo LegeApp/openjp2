@@ -692,14 +692,23 @@ pub(crate) fn opj_tcd_init(
     mut p_cp: *mut opj_cp_t,
 ) -> OPJ_BOOL {
     unsafe {
+        if !p_tcd.tcd_image.tiles.comps.is_null() {
+            opj_tcd_free_tile(p_tcd);
+        } else {
+            p_tcd.tile_comps_owned = None;
+        }
         p_tcd.image = p_image;
         p_tcd.cp = p_cp;
-        p_tcd.tcd_image.tiles.comps = opj_calloc(
-            (*p_image).numcomps as size_t,
-            core::mem::size_of::<opj_tcd_tilecomp_t>(),
-        ) as *mut opj_tcd_tilecomp_t;
-        if p_tcd.tcd_image.tiles.comps.is_null() {
-            return 0i32;
+        let n = (*p_image).numcomps as usize;
+        if n == 0 {
+            p_tcd.tcd_image.tiles.comps = std::ptr::null_mut::<opj_tcd_tilecomp_t>();
+            p_tcd.tile_comps_owned = None;
+        } else {
+            let mut v: Vec<opj_tcd_tilecomp_t> = (0..n)
+                .map(|_| core::mem::zeroed::<opj_tcd_tilecomp_t>())
+                .collect();
+            p_tcd.tcd_image.tiles.comps = v.as_mut_ptr();
+            p_tcd.tile_comps_owned = Some(v);
         }
         p_tcd.tcd_image.tiles.numcomps = (*p_image).numcomps;
         p_tcd.tp_pos = if !(*p_cp).m_specific_param.is_decoder() {
@@ -2222,7 +2231,7 @@ fn opj_tcd_free_tile(mut p_tcd: &mut opj_tcd) {
             l_tile_comp = l_tile_comp.offset(1);
             compno += 1;
         }
-        opj_free(p_tcd.tcd_image.tiles.comps as *mut core::ffi::c_void);
+        p_tcd.tile_comps_owned = None;
         p_tcd.tcd_image.tiles.comps = std::ptr::null_mut::<opj_tcd_tilecomp_t>();
     }
 }

@@ -1616,14 +1616,15 @@ pub(crate) fn opj_pi_create(
         /* initializations*/
         tcp = &mut (&mut (*(cp as *mut opj_cp_t)).tcps)[tileno as usize] as *mut opj_tcp_t;
         l_poc_bound = (*tcp).numpocs.wrapping_add(1u32);
-        /* memory allocations*/
-        l_pi = opj_calloc(
-            l_poc_bound as size_t,
-            core::mem::size_of::<opj_pi_iterator_t>(),
-        ) as *mut opj_pi_iterator_t;
-        if l_pi.is_null() {
+        let bound = l_poc_bound as usize;
+        if bound == 0 {
             return std::ptr::null_mut::<opj_pi_iterator_t>();
         }
+        let mut pi_storage: Vec<opj_pi_iterator_t> = (0..bound)
+            .map(|_| core::mem::zeroed::<opj_pi_iterator_t>())
+            .collect();
+        l_pi = pi_storage.as_mut_ptr();
+        core::mem::forget(pi_storage);
         l_current_pi = l_pi;
         pino = 0 as OPJ_UINT32;
         while pino < l_poc_bound {
@@ -2893,7 +2894,12 @@ pub(crate) fn opj_pi_destroy(mut p_pi: *mut opj_pi_iterator_t, mut p_nb_elements
                 l_current_pi = l_current_pi.offset(1);
                 pino += 1;
             }
-            opj_free(p_pi as *mut core::ffi::c_void);
+            let nb = p_nb_elements as usize;
+            if nb > 0 {
+                drop(Vec::from_raw_parts(p_pi, nb, nb));
+            } else if !p_pi.is_null() {
+                opj_free(p_pi as *mut core::ffi::c_void);
+            }
         };
     }
 }

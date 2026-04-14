@@ -237,3 +237,9 @@ Timestamp: 2026-04-14
 - **`types.rs` / `tcd.rs`**: `opj_tcd.used_component` decode mask is owned in **`used_component_owned: Option<Vec<OPJ_BOOL>>`**; `Drop` clears it (no `opj_free`). `opj_tcd` gets **manual `Clone`** so `used_component` is re-pointed into the cloned `Vec` (field-level fix for `opj_j2k: Clone`). `opj_tcd::new` no longer uses `..Default::default()` (E0509 with `Drop`).
 - **`pi.rs`**: packet-iterator **`include`** buffer: `opj_calloc` → `Vec` + `mem::forget` + **`Vec::from_raw_parts`** in `opj_pi_destroy` (still one free for shared buffer across POC iterators; `len==0` + non-null falls back to `opj_free`).
 - Tests: `cargo test -q`, `cargo test -q --test roundtrip` green.
+
+## Update 2026-04-14c (junior)
+- **`pi.rs` / `opj_pi_create`**: top-level iterator slab **`l_pi`**: `opj_calloc` → **`Vec<opj_pi_iterator_t>`** (`mem::zeroed`), `forget`; **`opj_pi_destroy`** reclaims with **`Vec::from_raw_parts`**. **`bound == 0`** → return null (matches zero-allocation failure).
+- **`types.rs` / `tcd.rs`**: **`tile_comps_owned: Option<Vec<opj_tcd_tilecomp_t>>`**; **`opj_tcd_init`** builds comps with **`Vec`**, **`opj_tcd_free_tile`** drops **`tile_comps_owned`** instead of **`opj_free(comps)`**. **`Clone`/`Default`** for **`opj_tcd`** keep **`tcd_image.tiles.comps`** aligned with the cloned **`Vec`**.
+- Removed nested **`unsafe`** around **`mem::zeroed`** in the new **`Vec`** builders (fixes **`unused_unsafe`** warnings).
+- Tests: `cargo test -q`, `cargo test -q --test roundtrip` green.

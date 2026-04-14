@@ -563,6 +563,8 @@ pub(crate) struct opj_tcd {
     /// When `Some`, `used_component` borrows this `Vec` (decode-time component mask).
     pub used_component_owned: Option<alloc::vec::Vec<OPJ_BOOL>>,
     pub used_component: *mut OPJ_BOOL,
+    /// When `Some`, `tcd_image.tiles.comps` borrows this buffer (from `opj_tcd_init`).
+    pub tile_comps_owned: Option<alloc::vec::Vec<opj_tcd_tilecomp_t>>,
 }
 
 impl Clone for opj_tcd {
@@ -572,13 +574,19 @@ impl Clone for opj_tcd {
             .as_mut()
             .map(|v| v.as_mut_ptr())
             .unwrap_or(std::ptr::null_mut());
+        let mut tile_comps_owned = self.tile_comps_owned.clone();
+        let mut tcd_image = self.tcd_image.clone();
+        tcd_image.tiles.comps = tile_comps_owned
+            .as_mut()
+            .map(|v| v.as_mut_ptr())
+            .unwrap_or(std::ptr::null_mut());
         Self {
             tp_pos: self.tp_pos,
             tp_num: self.tp_num,
             cur_tp_num: self.cur_tp_num,
             cur_totnum_tp: self.cur_totnum_tp,
             cur_pino: self.cur_pino,
-            tcd_image: self.tcd_image.clone(),
+            tcd_image,
             image: self.image,
             cp: self.cp,
             tcp: self.tcp,
@@ -591,6 +599,7 @@ impl Clone for opj_tcd {
             whole_tile_decoding: self.whole_tile_decoding,
             used_component_owned,
             used_component,
+            tile_comps_owned,
         }
     }
 }
@@ -616,6 +625,7 @@ impl Default for opj_tcd {
             whole_tile_decoding: Default::default(),
             used_component_owned: None,
             used_component: std::ptr::null_mut(),
+            tile_comps_owned: None,
         }
     }
 }
