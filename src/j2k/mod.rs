@@ -8334,15 +8334,16 @@ impl Drop for opj_j2k {
         // All owned Vec/Box/Option/CString/enum fields (m_specific_param, m_cp, m_tcd, etc.)
         // are dropped automatically by Rust after this fn returns. No manual .clear() needed.
 
-        // cstr_index contains raw C-allocated inner pointers that need manual cleanup.
-        if let Some(mut cstr) = self.cstr_index.take() {
+        // cstr_index: OwnedCodestreamIndex owns all data via Vec fields.
+        // Dropping the Box<OwnedCodestreamIndex> automatically frees markers, tiles, etc.
+        if let Some(cstr) = self.cstr_index.take() {
             if trace {
                 eprintln!(
                     "[openjp2] drop opj_j2k: destroy cstr_index={:p}",
                     (&cstr.raw) as *const opj_codestream_index_t
                 );
             }
-            j2k_clear_cstr_index_contents_internal((&mut cstr.raw) as *mut opj_codestream_index_t);
+            drop(cstr);
         }
         // m_private_image and m_output_image are now Option<Box<opj_image_t>> —
         // dropping them automatically calls opj_image::drop() which cleans up comps + icc.
@@ -8354,44 +8355,6 @@ impl Drop for opj_j2k {
         if trace {
             eprintln!("[openjp2] drop opj_j2k: done");
         }
-    }
-}
-
-fn j2k_clear_cstr_index_contents_internal(mut p_cstr_ind: *mut opj_codestream_index_t) {
-    unsafe {
-        if p_cstr_ind.is_null() {
-            return;
-        }
-        // Note: main-header markers are now owned in a `Vec` inside `OwnedCodestreamIndex`.
-        // `raw.marker` may point into that Vec, so it must NOT be `opj_free`'d here.
-        (*p_cstr_ind).marker = std::ptr::null_mut::<opj_marker_info_t>();
-        if !(*p_cstr_ind).tile_index.is_null() {
-            let mut it_tile = 0 as OPJ_UINT32;
-            it_tile = 0 as OPJ_UINT32;
-            while it_tile < (*p_cstr_ind).nb_of_tiles {
-                // Packet indices are not built/owned on the internal Rust-owned index path.
-                // Keep the pointer nulled to avoid freeing non-C allocations.
-                (*(*p_cstr_ind).tile_index.offset(it_tile as isize)).packet_index =
-                    std::ptr::null_mut::<opj_packet_info_t>();
-                if !(*(*p_cstr_ind).tile_index.offset(it_tile as isize))
-                    .tp_index
-                    .is_null()
-                {
-                    let fresh31 =
-                        &mut (*(*p_cstr_ind).tile_index.offset(it_tile as isize)).tp_index;
-                    *fresh31 = std::ptr::null_mut::<opj_tp_index_t>()
-                }
-                // Note: internal tile markers are now owned in `OwnedCodestreamIndex.tile_markers`.
-                // `tile_index[i].marker` may point into a `Vec`, so it must NOT be `opj_free`'d here.
-                (*(*p_cstr_ind).tile_index.offset(it_tile as isize)).marker =
-                    std::ptr::null_mut::<opj_marker_info_t>();
-                it_tile += 1;
-            }
-            (*p_cstr_ind).tile_index = std::ptr::null_mut::<opj_tile_index_t>()
-        }
-        (*p_cstr_ind).nb_of_tiles = 0;
-        (*p_cstr_ind).marknum = 0;
-        (*p_cstr_ind).maxmarknum = 0;
     }
 }
 
