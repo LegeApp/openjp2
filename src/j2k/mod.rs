@@ -1685,8 +1685,16 @@ fn opj_j2k_write_com(
     /* preconditions */
     /* L_COM */
 
-    l_comment = p_j2k.m_cp.comment;
-    l_comment_size = strlen(l_comment) as OPJ_UINT32;
+    let Some(ref c_comment) = p_j2k.m_cp.comment else {
+      event_msg!(
+        p_manager,
+        EVT_ERROR,
+        "Missing codestream comment for COM marker\n",
+      );
+      return 0i32;
+    };
+    l_comment = c_comment.as_ptr();
+    l_comment_size = c_comment.as_bytes().len() as OPJ_UINT32;
     l_total_com_size = l_comment_size.wrapping_add(6u32);
     if l_total_com_size > p_j2k.m_specific_param.m_encoder.m_header_tile_data_size {
       let mut new_header_tile_data = opj_realloc(
@@ -7611,38 +7619,16 @@ pub(crate) fn opj_j2k_setup_encoder(
     /* tile offset */
     (*cp).tx0 = parameters.cp_tx0 as OPJ_UINT32;
     (*cp).ty0 = parameters.cp_ty0 as OPJ_UINT32;
-    /* comment string */
+    /* comment string (owned `CString` on `opj_cp`; COM marker uses bytes without trailing NUL) */
     if !parameters.cp_comment.is_null() {
-      (*cp).comment =
-        opj_malloc(strlen(parameters.cp_comment).wrapping_add(1)) as *mut core::ffi::c_char;
-      if (*cp).comment.is_null() {
-        event_msg!(
-          p_manager,
-          EVT_ERROR,
-          "Not enough memory to allocate copy of comment string\n",
-        );
-        return 0i32;
-      }
-      strcpy((*cp).comment, parameters.cp_comment);
+      (*cp).comment = Some(
+        std::ffi::CStr::from_ptr(parameters.cp_comment)
+          .to_owned(),
+      );
     } else {
       /* Create default comment for codestream */
       let comment = format!("Created by OpenJPEG version {}", OPJ_VERSION);
-      let c_comment = alloc::ffi::CString::new(comment).unwrap();
-      let bytes = c_comment.as_bytes_with_nul();
-      (*cp).comment = opj_malloc(bytes.len()) as *mut core::ffi::c_char;
-      if (*cp).comment.is_null() {
-        event_msg!(
-          p_manager,
-          EVT_ERROR,
-          "Not enough memory to allocate comment string\n",
-        );
-        return 0i32;
-      }
-      memcpy(
-        (*cp).comment as *mut core::ffi::c_void,
-        bytes.as_ptr() as *const core::ffi::c_void,
-        bytes.len(),
-      );
+      (*cp).comment = Some(alloc::ffi::CString::new(comment).unwrap());
     }
     /*
     calculate other encoding parameters
@@ -9105,11 +9091,8 @@ impl Drop for opj_j2k {
       if trace {
         eprintln!("[openjp2] drop opj_j2k: memset cp");
       }
-      memset(
-        &mut self.m_cp as *mut opj_cp_t as *mut core::ffi::c_void,
-        0i32,
-        core::mem::size_of::<opj_cp_t>(),
-      );
+      // Reset `m_cp` after destroy; do not `memset` — `comment` is an owned `Option<CString>`.
+      self.m_cp = opj_cp::default();
       if trace {
         eprintln!("[openjp2] drop opj_j2k: destroy cstr_index={:p}", self.cstr_index);
       }
@@ -9392,10 +9375,9 @@ fn opj_j2k_cp_destroy(mut p_cp: *mut opj_cp_t) {
     (*p_cp).ppm_buffer = std::ptr::null_mut::<OPJ_BYTE>();
     (*p_cp).ppm_data = std::ptr::null_mut::<OPJ_BYTE>();
     if trace {
-      eprintln!("[openjp2] drop opj_j2k: cp_destroy free comment={:p}", (*p_cp).comment);
+      eprintln!("[openjp2] drop opj_j2k: cp_destroy drop comment={:?}", (*p_cp).comment.as_ref().map(|c| c.as_ptr()));
     }
-    opj_free((*p_cp).comment as *mut core::ffi::c_void);
-    (*p_cp).comment = std::ptr::null_mut::<OPJ_CHAR>();
+    (*p_cp).comment = None;
     if !(*p_cp).m_is_decoder {
       if trace {
         eprintln!("[openjp2] drop opj_j2k: cp_destroy free m_matrice={:p}", (*p_cp).m_specific_param.m_enc.m_matrice);
@@ -10576,7 +10558,7 @@ impl opj_j2k {
         m_specific_param: std::mem::zeroed(),
         m_private_image: std::ptr::null_mut(),
         m_output_image: std::ptr::null_mut(),
-        m_cp: std::mem::zeroed(),
+        m_cp: opj_cp::default(),
         cstr_index: std::ptr::null_mut(),
         m_current_tile_number: 0,
         m_tcd: opj_tcd::new(m_is_decoder != 0),
@@ -13187,7 +13169,7 @@ fn opj_j2k_setup_header_writing(
     }
   }
   list.add(opj_j2k_write_regions);
-  if !p_j2k.m_cp.comment.is_null() {
+  if p_j2k.m_cp.comment.is_some() {
     list.add(opj_j2k_write_com);
   }
   /* DEVELOPER CORNER, insert your custom procedures */

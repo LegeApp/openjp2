@@ -11,6 +11,10 @@ These invariants prevent heap corruption and double-free bugs when mixing Rust a
 | `Box::into_raw` | `Box::from_raw` (or let `Box` drop) |
 | `CString::into_raw` | Only if consumed by Rust `CString::from_raw` — **never** pass to `opj_free` |
 
+### In-tree migration: `opj_cp.comment`
+
+`opj_cp.comment` is now **`Option<CString>`** (see `types.rs`). The encoder setup copies `opj_cparameters_t::cp_comment` into that `CString`; teardown clears it with `= None` (no `opj_free`). The COM marker writer uses `CString::as_ptr()` / `as_bytes().len()` (same as `strlen` + non-NUL payload bytes).
+
 ## Anti-patterns
 
 - **Rust allocator → C free**: e.g. `CString::into_raw` then `opj_free` on the pointer — **UB / heap corruption**.

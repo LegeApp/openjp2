@@ -580,14 +580,15 @@ pub(crate) struct opj_ppx_struct {
 }
 pub(crate) type opj_ppx = opj_ppx_struct;
 
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 pub(crate) struct opj_cp {
   pub rsiz: OPJ_UINT16,
   pub tx0: OPJ_UINT32,
   pub ty0: OPJ_UINT32,
   pub tdx: OPJ_UINT32,
   pub tdy: OPJ_UINT32,
-  pub comment: *mut OPJ_CHAR,
+  /// COM marker payload (NUL-terminated in JP2 codestream; stored as `CString` — owned, freed on drop).
+  pub comment: Option<alloc::ffi::CString>,
   pub tw: OPJ_UINT32,
   pub th: OPJ_UINT32,
   pub ppm_markers_count: OPJ_UINT32,
@@ -607,6 +608,38 @@ pub(crate) struct opj_cp {
   pub ppm: bool,
   pub m_is_decoder: bool,
   pub allow_different_bit_depth_sign: bool,
+}
+
+impl Default for opj_cp {
+  fn default() -> Self {
+    Self {
+      rsiz: 0,
+      tx0: 0,
+      ty0: 0,
+      tdx: 0,
+      tdy: 0,
+      comment: None,
+      tw: 0,
+      th: 0,
+      ppm_markers_count: 0,
+      ppm_markers: std::ptr::null_mut(),
+      ppm_data: std::ptr::null_mut(),
+      ppm_len: 0,
+      ppm_data_read: 0,
+      ppm_data_current: std::ptr::null_mut(),
+      ppm_buffer: std::ptr::null_mut(),
+      ppm_data_first: std::ptr::null_mut(),
+      ppm_data_size: 0,
+      ppm_store: 0,
+      ppm_previous: 0,
+      tcps: std::ptr::null_mut(),
+      m_specific_param: unsafe { std::mem::zeroed() },
+      strict: 0,
+      ppm: false,
+      m_is_decoder: false,
+      allow_different_bit_depth_sign: false,
+    }
+  }
 }
 pub(crate) type opj_cp_t = opj_cp;
 
