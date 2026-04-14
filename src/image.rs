@@ -621,20 +621,28 @@ impl opj_image {
 
     pub fn clear_icc_profile(&mut self) {
         if !self.icc_profile_buf.is_null() {
-            opj_free(self.icc_profile_buf as *mut core::ffi::c_void);
+            let len = if self.icc_profile_len == 0 {
+                CIE_LAB_BYTE_SIZE
+            } else {
+                self.icc_profile_len as usize
+            };
+            unsafe {
+                let slice = std::ptr::slice_from_raw_parts_mut(self.icc_profile_buf, len);
+                drop(Box::<[u8]>::from_raw(slice));
+            }
             self.icc_profile_buf = std::ptr::null_mut();
             self.icc_profile_len = 0;
         }
     }
 
     fn alloc_icc_profile(&mut self, len: usize) -> Option<&mut [u8]> {
-        self.icc_profile_buf = opj_malloc(len as size_t) as *mut OPJ_BYTE;
-        if self.icc_profile_buf.is_null() {
-            self.icc_profile_len = 0 as OPJ_UINT32;
-            return None;
-        }
+        self.clear_icc_profile();
+        let alloc_len = if len == 0 { CIE_LAB_BYTE_SIZE } else { len };
+        let boxed: Box<[u8]> = vec![0u8; alloc_len].into_boxed_slice();
+        let ptr = Box::into_raw(boxed) as *mut u8;
+        self.icc_profile_buf = ptr;
         self.icc_profile_len = len as u32;
-        Some(unsafe { std::slice::from_raw_parts_mut(self.icc_profile_buf, len) })
+        Some(unsafe { std::slice::from_raw_parts_mut(ptr, alloc_len) })
     }
 
     pub fn copy_icc_profile<'a>(&mut self, icc_profile: ICCProfileRef<'a>) -> bool {
