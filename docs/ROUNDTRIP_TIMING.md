@@ -23,14 +23,14 @@ The **Git commit** field is **HEAD when this file was generated** (see also **Co
 
 | Field | Value |
 |-------|-------|
-| **Git commit** | `936f29e2ad73` |
-| **Commit date (author)** | `2026-04-13 21:31:26 -0700` |
-| **Recorded at (wall)** | `1776141094.947 (seconds since UNIX epoch, wall clock when test ran)` |
+| **Git commit** | `4155798c2aa7` |
+| **Commit date (author)** | `2026-04-13 21:31:42 -0700` |
+| **Recorded at (wall)** | `1776141111.167 (seconds since UNIX epoch, wall clock when test ran)` |
 | **Test** | `encode_decode_roundtrip` |
 | **Image** | 64×64×3 RGB, `numresolution=3`, 1 layer, lossless, MCT off |
-| **Encode** | 4.801 ms |
-| **Decode** | 6.054 ms |
-| **Total** | 10.855 ms |
+| **Encode** | 15.366 ms |
+| **Decode** | 4.907 ms |
+| **Total** | 20.273 ms |
 
 ### Notes
 
