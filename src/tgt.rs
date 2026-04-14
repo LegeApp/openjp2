@@ -2,8 +2,6 @@ use super::bio::*;
 use super::event::*;
 use super::openjpeg::*;
 
-use super::malloc::*;
-
 extern "C" {
     fn memset(_: *mut core::ffi::c_void, _: core::ffi::c_int, _: usize) -> *mut core::ffi::c_void;
 }
@@ -55,7 +53,7 @@ extern "C" {
 pub(crate) fn opj_tgt_create(
     numleafsh: OPJ_UINT32,
     numleafsv: OPJ_UINT32,
-    p_manager: &mut opj_event_mgr,
+    _p_manager: &mut opj_event_mgr,
 ) -> *mut opj_tgt_tree_t {
     unsafe {
         let mut nplh: [OPJ_INT32; 32] = [0; 32];
@@ -63,64 +61,57 @@ pub(crate) fn opj_tgt_create(
         let mut node = std::ptr::null_mut::<opj_tgt_node_t>();
         let mut l_parent_node = std::ptr::null_mut::<opj_tgt_node_t>();
         let mut l_parent_node0 = std::ptr::null_mut::<opj_tgt_node_t>();
-        let mut tree = std::ptr::null_mut::<opj_tgt_tree_t>();
+        let mut tree: Box<opj_tgt_tree_t> = Box::new(opj_tgt_tree_t {
+            numleafsh: 0,
+            numleafsv: 0,
+            numnodes: 0,
+            nodes: std::ptr::null_mut(),
+            nodes_size: 0,
+        });
         let mut i: OPJ_UINT32 = 0;
         let mut j: OPJ_INT32 = 0;
         let mut k: OPJ_INT32 = 0;
         let mut numlvls: OPJ_UINT32 = 0;
         let mut n: OPJ_UINT32 = 0;
-        tree = opj_calloc(1i32 as size_t, core::mem::size_of::<opj_tgt_tree_t>())
-            as *mut opj_tgt_tree_t;
-        if tree.is_null() {
-            event_msg!(
-                p_manager,
-                EVT_ERROR,
-                "Not enough memory to create Tag-tree\n",
-            );
-            return std::ptr::null_mut::<opj_tgt_tree_t>();
-        }
-        (*tree).numleafsh = numleafsh;
-        (*tree).numleafsv = numleafsv;
+        tree.numleafsh = numleafsh;
+        tree.numleafsv = numleafsv;
         numlvls = 0 as OPJ_UINT32;
         nplh[0_usize] = numleafsh as OPJ_INT32;
         nplv[0_usize] = numleafsv as OPJ_INT32;
-        (*tree).numnodes = 0 as OPJ_UINT32;
+        tree.numnodes = 0 as OPJ_UINT32;
         loop {
             n = (nplh[numlvls as usize] * nplv[numlvls as usize]) as OPJ_UINT32;
             nplh[numlvls.wrapping_add(1u32) as usize] = (nplh[numlvls as usize] + 1i32) / 2i32;
             nplv[numlvls.wrapping_add(1u32) as usize] = (nplv[numlvls as usize] + 1i32) / 2i32;
-            (*tree).numnodes =
-                ((*tree).numnodes as core::ffi::c_uint).wrapping_add(n) as OPJ_UINT32;
+            tree.numnodes = (tree.numnodes as core::ffi::c_uint).wrapping_add(n) as OPJ_UINT32;
             numlvls = numlvls.wrapping_add(1);
             if n <= 1u32 {
                 break;
             }
         }
         /* ADD */
-        if (*tree).numnodes == 0u32 {
-            opj_free(tree as *mut core::ffi::c_void);
+        if tree.numnodes == 0u32 {
             return std::ptr::null_mut::<opj_tgt_tree_t>();
         }
-        (*tree).nodes = opj_calloc(
-            (*tree).numnodes as size_t,
-            core::mem::size_of::<opj_tgt_node_t>(),
-        ) as *mut opj_tgt_node_t;
-        if (*tree).nodes.is_null() {
-            event_msg!(
-                p_manager,
-                EVT_ERROR,
-                "Not enough memory to create Tag-tree nodes\n",
-            );
-            opj_free(tree as *mut core::ffi::c_void);
-            return std::ptr::null_mut::<opj_tgt_tree_t>();
-        }
-        (*tree).nodes_size = (*tree)
+        let nodes: Box<[opj_tgt_node_t]> = vec![
+            opj_tgt_node_t {
+                parent: std::ptr::null_mut(),
+                value: 0,
+                low: 0,
+                known: 0,
+            };
+            tree.numnodes as usize
+        ]
+        .into_boxed_slice();
+        tree.nodes_size = tree
             .numnodes
             .wrapping_mul(core::mem::size_of::<opj_tgt_node_t>() as OPJ_UINT32);
-        node = (*tree).nodes;
-        l_parent_node = &mut *(*tree)
+        tree.nodes = Box::into_raw(nodes) as *mut opj_tgt_node_t;
+
+        node = tree.nodes;
+        l_parent_node = &mut *tree
             .nodes
-            .offset((*tree).numleafsh.wrapping_mul((*tree).numleafsv) as isize)
+            .offset(tree.numleafsh.wrapping_mul(tree.numleafsv) as isize)
             as *mut opj_tgt_node_t;
         l_parent_node0 = l_parent_node;
         i = 0 as OPJ_UINT32;
@@ -153,8 +144,8 @@ pub(crate) fn opj_tgt_create(
             i += 1;
         }
         (*node).parent = std::ptr::null_mut::<opj_tgt_node>();
-        opj_tgt_reset(tree);
-        tree
+        opj_tgt_reset(&mut *tree as *mut opj_tgt_tree_t);
+        Box::into_raw(tree)
     }
 }
 /* *
@@ -170,7 +161,7 @@ pub(crate) fn opj_tgt_init(
     p_tree: *mut opj_tgt_tree_t,
     p_num_leafs_h: OPJ_UINT32,
     p_num_leafs_v: OPJ_UINT32,
-    p_manager: &mut opj_event_mgr,
+    _p_manager: &mut opj_event_mgr,
 ) -> *mut opj_tgt_tree_t {
     unsafe {
         let mut l_nplh: [OPJ_INT32; 32] = [0; 32];
@@ -216,28 +207,28 @@ pub(crate) fn opj_tgt_init(
                 .numnodes
                 .wrapping_mul(core::mem::size_of::<opj_tgt_node_t>() as OPJ_UINT32);
             if l_node_size > (*p_tree).nodes_size {
-                let mut new_nodes = opj_realloc(
-                    (*p_tree).nodes as *mut core::ffi::c_void,
-                    l_node_size as size_t,
-                ) as *mut opj_tgt_node_t;
-                if new_nodes.is_null() {
-                    event_msg!(
-                        p_manager,
-                        EVT_ERROR,
-                        "Not enough memory to reinitialize the tag tree\n",
-                    );
-                    opj_tgt_destroy(p_tree);
-                    return std::ptr::null_mut::<opj_tgt_tree_t>();
+                // Allocate fresh node storage (parents are rebuilt below anyway).
+                let old_nodes = (*p_tree).nodes;
+                let old_numnodes = (*p_tree).numnodes;
+
+                let nodes: Box<[opj_tgt_node_t]> = vec![
+                    opj_tgt_node_t {
+                        parent: std::ptr::null_mut(),
+                        value: 0,
+                        low: 0,
+                        known: 0,
+                    };
+                    (*p_tree).numnodes as usize
+                ]
+                .into_boxed_slice();
+                (*p_tree).nodes = Box::into_raw(nodes) as *mut opj_tgt_node_t;
+                (*p_tree).nodes_size = l_node_size;
+
+                if !old_nodes.is_null() && old_numnodes != 0 {
+                    let slice =
+                        std::ptr::slice_from_raw_parts_mut(old_nodes, old_numnodes as usize);
+                    drop(Box::<[opj_tgt_node_t]>::from_raw(slice));
                 }
-                (*p_tree).nodes = new_nodes;
-                memset(
-                    ((*p_tree).nodes as *mut core::ffi::c_char)
-                        .offset((*p_tree).nodes_size as isize)
-                        as *mut core::ffi::c_void,
-                    0i32,
-                    l_node_size.wrapping_sub((*p_tree).nodes_size) as usize,
-                );
-                (*p_tree).nodes_size = l_node_size
             }
             l_node = (*p_tree).nodes;
             l_parent_node = &mut *(*p_tree)
@@ -287,10 +278,12 @@ pub(crate) fn opj_tgt_destroy(mut p_tree: *mut opj_tgt_tree_t) {
             return;
         }
         if !(*p_tree).nodes.is_null() {
-            opj_free((*p_tree).nodes as *mut core::ffi::c_void);
+            let slice =
+                std::ptr::slice_from_raw_parts_mut((*p_tree).nodes, (*p_tree).numnodes as usize);
+            drop(Box::<[opj_tgt_node_t]>::from_raw(slice));
             (*p_tree).nodes = std::ptr::null_mut::<opj_tgt_node_t>()
         }
-        opj_free(p_tree as *mut core::ffi::c_void);
+        drop(Box::from_raw(p_tree));
     }
 }
 
