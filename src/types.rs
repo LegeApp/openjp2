@@ -440,8 +440,8 @@ pub(crate) type opj_j2k_proc_list_t = super::function_list::ProcedureList<opj_j2
 pub(crate) struct opj_j2k {
     pub m_is_decoder: OPJ_BOOL,
     pub m_specific_param: J2kSpecificParam,
-    pub m_private_image: *mut opj_image_t,
-    pub m_output_image: *mut opj_image_t,
+    pub m_private_image: Option<alloc::boxed::Box<opj_image_t>>,
+    pub m_output_image: Option<alloc::boxed::Box<opj_image_t>>,
     pub m_cp: opj_cp_t,
     /// Internal codestream index owned by the codec (caller-visible indices are cloned by
     /// `opj_get_cstr_index()` and freed by `opj_destroy_cstr_index()`).
@@ -540,6 +540,38 @@ impl opj_j2k {
     #[inline]
     pub(crate) fn decoder_default_tcp_ptr(&mut self) -> *mut opj_tcp_t {
         self.decoder_default_tcp_mut() as *mut opj_tcp_t
+    }
+
+    /// Get a reference to the private image. Panics if `None`.
+    #[inline]
+    pub(crate) fn private_image(&self) -> &opj_image {
+        self.m_private_image.as_deref().expect("m_private_image is None")
+    }
+
+    /// Get a mutable reference to the private image. Panics if `None`.
+    #[inline]
+    pub(crate) fn private_image_mut(&mut self) -> &mut opj_image {
+        self.m_private_image.as_deref_mut().expect("m_private_image is None")
+    }
+
+    /// Get a raw pointer to the private image (for legacy APIs that still need `*mut`).
+    #[inline]
+    pub(crate) fn private_image_ptr(&mut self) -> *mut opj_image_t {
+        self.m_private_image
+            .as_deref_mut()
+            .map_or(std::ptr::null_mut(), |img| img as *mut _)
+    }
+
+    /// Get a reference to the output image. Panics if `None`.
+    #[inline]
+    pub(crate) fn output_image(&self) -> &opj_image {
+        self.m_output_image.as_deref().expect("m_output_image is None")
+    }
+
+    /// Get a mutable reference to the output image. Panics if `None`.
+    #[inline]
+    pub(crate) fn output_image_mut(&mut self) -> &mut opj_image {
+        self.m_output_image.as_deref_mut().expect("m_output_image is None")
     }
 }
 

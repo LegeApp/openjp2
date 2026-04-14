@@ -1139,7 +1139,7 @@ fn opj_j2k_write_siz(
         let mut l_img_comp = std::ptr::null_mut::<opj_image_comp_t>();
         /* preconditions */
 
-        l_image = p_j2k.m_private_image;
+        l_image = p_j2k.private_image_ptr();
         cp = &mut p_j2k.m_cp;
         l_size_len = (40u32).wrapping_add((3u32).wrapping_mul((*l_image).numcomps));
         l_img_comp = (*l_image).comps;
@@ -1246,7 +1246,7 @@ fn opj_j2k_read_siz(
         /* preconditions */
 
         assert!(!p_header_data.is_null());
-        l_image = p_j2k.m_private_image;
+        l_image = p_j2k.private_image_ptr();
         l_cp = &mut p_j2k.m_cp;
         /* minimum size == 39 - 3 (= minimum component parameter) */
         if p_header_size < 36u32 {
@@ -1754,7 +1754,7 @@ fn opj_j2k_read_cod(
         /* preconditions */
 
         assert!(!p_header_data.is_null());
-        l_image = p_j2k.m_private_image;
+        l_image = p_j2k.private_image_ptr();
         l_cp = &mut p_j2k.m_cp;
         /* If we are in the first tile-part header of the current tile */
         l_tcp = if p_j2k.decoder().m_state == J2KState::TPH {
@@ -1862,7 +1862,7 @@ fn opj_j2k_write_coc(
         let mut l_comp_room: OPJ_UINT32 = 0;
         /* preconditions */
 
-        l_comp_room = if (*p_j2k.m_private_image).numcomps <= 256u32 {
+        l_comp_room = if p_j2k.private_image().numcomps <= 256u32 {
             1i32
         } else {
             2i32
@@ -1973,7 +1973,7 @@ fn opj_j2k_write_coc_in_memory(
         /* L_COC */
         l_cp = &mut p_j2k.m_cp;
         l_tcp = &mut (&mut (*l_cp).tcps)[p_j2k.m_current_tile_number as usize] as *mut opj_tcp_t;
-        l_image = p_j2k.m_private_image;
+        l_image = p_j2k.private_image_ptr();
         l_comp_room = if (*l_image).numcomps <= 256u32 {
             1i32
         } else {
@@ -2033,7 +2033,7 @@ fn opj_j2k_get_max_coc_size(mut p_j2k: &mut opj_j2k) -> OPJ_UINT32 {
         let mut l_max = 0 as OPJ_UINT32;
         /* preconditions */
         l_nb_tiles = p_j2k.m_cp.tw.wrapping_mul(p_j2k.m_cp.th);
-        l_nb_comp = (*p_j2k.m_private_image).numcomps;
+        l_nb_comp = p_j2k.private_image().numcomps;
         i = 0 as OPJ_UINT32;
         while i < l_nb_tiles {
             j = 0 as OPJ_UINT32;
@@ -2082,7 +2082,7 @@ fn opj_j2k_read_coc(
         } else {
             p_j2k.decoder_default_tcp_ptr()
         };
-        l_image = p_j2k.m_private_image;
+        l_image = p_j2k.private_image_ptr();
         l_comp_room = if (*l_image).numcomps <= 256u32 {
             1i32
         } else {
@@ -2273,7 +2273,7 @@ fn opj_j2k_write_qcc(
             p_j2k.m_current_tile_number,
             p_comp_no,
         ));
-        l_qcc_size = (l_qcc_size as core::ffi::c_uint).wrapping_add(if (*p_j2k.m_private_image)
+        l_qcc_size = (l_qcc_size as core::ffi::c_uint).wrapping_add(if p_j2k.private_image()
             .numcomps
             <= 256u32
         {
@@ -2371,7 +2371,7 @@ fn opj_j2k_write_qcc_in_memory(
         l_current_data = p_data;
         opj_write_bytes(l_current_data, J2KMarker::QCC.as_u32(), 2 as OPJ_UINT32);
         l_current_data = l_current_data.offset(2);
-        if (*p_j2k.m_private_image).numcomps <= 256u32 {
+        if p_j2k.private_image().numcomps <= 256u32 {
             l_qcc_size = l_qcc_size.wrapping_sub(1);
             opj_write_bytes(
                 l_current_data,
@@ -2441,7 +2441,7 @@ fn opj_j2k_read_qcc(
         /* preconditions */
 
         assert!(!p_header_data.is_null());
-        l_num_comp = (*p_j2k.m_private_image).numcomps;
+        l_num_comp = p_j2k.private_image().numcomps;
         if l_num_comp <= 256u32 {
             if p_header_size < 1u32 {
                 event_msg!(p_manager, EVT_ERROR, "Error reading QCC marker\n",);
@@ -2460,13 +2460,13 @@ fn opj_j2k_read_qcc(
             p_header_size = (p_header_size as core::ffi::c_uint).wrapping_sub(2u32) as OPJ_UINT32
         }
         /* USE_JPWL */
-        if l_comp_no >= (*p_j2k.m_private_image).numcomps {
+        if l_comp_no >= p_j2k.private_image().numcomps {
             event_msg!(
                 p_manager,
                 EVT_ERROR,
                 "Invalid component number: %d, regarding the number of components %d\n",
                 l_comp_no,
-                (*p_j2k.m_private_image).numcomps,
+                p_j2k.private_image().numcomps,
             );
             return 0i32;
         }
@@ -2510,7 +2510,7 @@ fn opj_j2k_write_poc(
         /* preconditions */
 
         l_tcp = &mut p_j2k.m_cp.tcps[p_j2k.m_current_tile_number as usize] as *mut opj_tcp_t;
-        l_nb_comp = (*p_j2k.m_private_image).numcomps;
+        l_nb_comp = p_j2k.private_image().numcomps;
         l_nb_poc = (1u32).wrapping_add((*l_tcp).numpocs);
         if l_nb_comp <= 256u32 {
             l_poc_room = 1 as OPJ_UINT32
@@ -2581,7 +2581,7 @@ fn opj_j2k_write_poc_in_memory(
         /* Lpoc */
         l_tcp = &mut p_j2k.m_cp.tcps[p_j2k.m_current_tile_number as usize] as *mut opj_tcp_t; /* LYEpoc_i */
         l_tccp = &mut (&mut (*l_tcp).tccps)[0] as *mut opj_tccp_t; /* REpoc_i */
-        l_image = p_j2k.m_private_image; /* CEpoc_i */
+        l_image = p_j2k.private_image_ptr(); /* CEpoc_i */
         l_nb_comp = (*l_image).numcomps; /* Ppoc_i */
         l_nb_poc = (1u32).wrapping_add((*l_tcp).numpocs);
         if l_nb_comp <= 256u32 {
@@ -2693,7 +2693,7 @@ fn opj_j2k_get_specific_header_sizes(mut p_j2k: &mut opj_j2k) -> OPJ_UINT32 {
         let mut l_nb_comps: OPJ_UINT32 = 0;
         let mut l_coc_bytes: OPJ_UINT32 = 0;
         let mut l_qcc_bytes: OPJ_UINT32 = 0;
-        l_nb_comps = (*p_j2k.m_private_image).numcomps.wrapping_sub(1u32);
+        l_nb_comps = p_j2k.private_image().numcomps.wrapping_sub(1u32);
         l_nb_bytes = (l_nb_bytes as core::ffi::c_uint).wrapping_add(opj_j2k_get_max_toc_size(p_j2k))
             as OPJ_UINT32;
         if !(p_j2k.m_cp.rsiz as core::ffi::c_int >= 0x3i32
@@ -2719,7 +2719,7 @@ fn opj_j2k_get_specific_header_sizes(mut p_j2k: &mut opj_j2k) -> OPJ_UINT32 {
             while i < (*l_cp).th.wrapping_mul((*l_cp).tw) {
                 l_max_packet_count = opj_uint_max(
                     l_max_packet_count,
-                    opj_get_encoding_packet_count(p_j2k.m_private_image, l_cp, i),
+                    opj_get_encoding_packet_count(p_j2k.private_image_ptr(), l_cp, i),
                 );
                 i += 1;
             }
@@ -2784,7 +2784,7 @@ fn opj_j2k_read_poc(
         /* preconditions */
 
         assert!(!p_header_data.is_null());
-        l_image = p_j2k.m_private_image;
+        l_image = p_j2k.private_image_ptr();
         l_nb_comp = (*l_image).numcomps;
         if l_nb_comp <= 256u32 {
             l_comp_room = 1 as OPJ_UINT32
@@ -2872,7 +2872,7 @@ fn opj_j2k_read_crg(
         /* preconditions */
 
         assert!(!p_header_data.is_null());
-        l_nb_comp = (*p_j2k.m_private_image).numcomps;
+        l_nb_comp = p_j2k.private_image().numcomps;
         if p_header_size != l_nb_comp.wrapping_mul(4u32) {
             event_msg!(p_manager, EVT_ERROR, "Error reading CRG marker\n",);
             return 0i32;
@@ -4430,7 +4430,7 @@ fn opj_j2k_read_rgn(
         /* Srgn */
 
         assert!(!p_header_data.is_null());
-        l_image = p_j2k.m_private_image;
+        l_image = p_j2k.private_image_ptr();
         l_nb_comp = (*l_image).numcomps;
         if l_nb_comp <= 256u32 {
             l_comp_room = 1 as OPJ_UINT32
@@ -4519,7 +4519,7 @@ fn opj_j2k_update_rates(
         /* preconditions */
 
         l_cp = &mut p_j2k.m_cp;
-        l_image = p_j2k.m_private_image;
+        l_image = p_j2k.private_image_ptr();
         l_tcp = (*l_cp).tcps.as_mut_ptr();
         l_bits_empty = (8u32)
             .wrapping_mul((*(*l_image).comps).dx)
@@ -4757,7 +4757,7 @@ fn opj_j2k_write_all_coc(
         /* preconditions */
 
         compno = 1 as OPJ_UINT32;
-        while compno < (*p_j2k.m_private_image).numcomps {
+        while compno < p_j2k.private_image().numcomps {
             /* cod is first component of first tile */
             if opj_j2k_compare_coc(p_j2k, 0 as OPJ_UINT32, compno) == 0
                 && opj_j2k_write_coc(p_j2k, compno, p_stream, p_manager) == 0
@@ -4786,7 +4786,7 @@ fn opj_j2k_write_all_qcc(
         /* preconditions */
 
         compno = 1 as OPJ_UINT32;
-        while compno < (*p_j2k.m_private_image).numcomps {
+        while compno < p_j2k.private_image().numcomps {
             /* qcd is first component of first tile */
             if opj_j2k_compare_qcc(p_j2k, 0 as OPJ_UINT32, compno) == 0
                 && opj_j2k_write_qcc(p_j2k, compno, p_stream, p_manager) == 0
@@ -4817,13 +4817,13 @@ fn opj_j2k_write_regions(
 
         l_tccp = p_j2k.m_cp.tcps[0].tccps.as_ptr();
         compno = 0 as OPJ_UINT32;
-        while compno < (*p_j2k.m_private_image).numcomps {
+        while compno < p_j2k.private_image().numcomps {
             if (*l_tccp).roishift != 0
                 && opj_j2k_write_rgn(
                     p_j2k,
                     0 as OPJ_UINT32,
                     compno,
-                    (*p_j2k.m_private_image).numcomps,
+                    p_j2k.private_image().numcomps,
                     p_stream,
                     p_manager,
                 ) == 0
@@ -5607,7 +5607,7 @@ fn opj_j2k_read_mco(
         /* preconditions */
 
         assert!(!p_header_data.is_null());
-        l_image = p_j2k.m_private_image;
+        l_image = p_j2k.private_image_ptr();
         l_tcp = if p_j2k.decoder().m_state == J2KState::TPH {
             &mut p_j2k.m_cp.tcps[p_j2k.m_current_tile_number as usize] as *mut opj_tcp_t
         } else {
@@ -5643,7 +5643,7 @@ fn opj_j2k_read_mco(
         while i < l_nb_stages {
             opj_read_bytes(p_header_data, &mut l_tmp, 1 as OPJ_UINT32);
             p_header_data = p_header_data.offset(1);
-            if opj_j2k_add_mct(l_tcp, &mut *p_j2k.m_private_image, l_tmp) == 0 {
+            if opj_j2k_add_mct(l_tcp, p_j2k.private_image_mut(), l_tmp) == 0 {
                 return 0i32;
             }
             i += 1;
@@ -5757,8 +5757,8 @@ fn opj_j2k_write_cbd(
         /* preconditions */
         /* L_CBD */
         /* Component bit depth */
-        l_image = p_j2k.m_private_image;
-        l_cbd_size = (6u32).wrapping_add((*p_j2k.m_private_image).numcomps);
+        l_image = p_j2k.private_image_ptr();
+        l_cbd_size = (6u32).wrapping_add(p_j2k.private_image().numcomps);
         if l_cbd_size > p_j2k.encoder().m_header_tile_data_size {
             let enc = p_j2k.encoder();
             enc.m_header_tile_data.resize(l_cbd_size as usize, 0);
@@ -5837,8 +5837,8 @@ fn opj_j2k_read_cbd(
         /* Component bit depth */
 
         assert!(!p_header_data.is_null());
-        l_num_comp = (*p_j2k.m_private_image).numcomps;
-        if p_header_size != (*p_j2k.m_private_image).numcomps.wrapping_add(2u32) {
+        l_num_comp = p_j2k.private_image().numcomps;
+        if p_header_size != p_j2k.private_image().numcomps.wrapping_add(2u32) {
             event_msg!(p_manager, EVT_ERROR, "Crror reading CBD marker\n",);
             return 0i32;
         }
@@ -5848,7 +5848,7 @@ fn opj_j2k_read_cbd(
             event_msg!(p_manager, EVT_ERROR, "Crror reading CBD marker\n",);
             return 0i32;
         }
-        l_comp = (*p_j2k.m_private_image).comps;
+        l_comp = p_j2k.private_image().comps;
         i = 0 as OPJ_UINT32;
         while i < l_num_comp {
             opj_read_bytes(p_header_data, &mut l_comp_def, 1 as OPJ_UINT32);
@@ -7543,32 +7543,28 @@ pub(crate) fn opj_j2k_read_header(
         /* preconditions */
 
         /* create an empty image header */
-        p_j2k.m_private_image = opj_image_create0();
-        if p_j2k.m_private_image.is_null() {
+        p_j2k.m_private_image = Some(opj_image::new());
+        if p_j2k.m_private_image.is_none() {
             return 0i32;
         }
         /* customization of the validation */
         if opj_j2k_setup_decoding_validation(p_j2k, &mut validation_list, p_manager) == 0 {
-            opj_image_destroy(p_j2k.m_private_image);
-            p_j2k.m_private_image = std::ptr::null_mut::<opj_image_t>();
+            p_j2k.m_private_image = None; // drop + release
             return 0i32;
         }
         /* validation of the parameters codec */
         if opj_j2k_exec(p_j2k, &mut validation_list, p_stream, p_manager) == 0 {
-            opj_image_destroy(p_j2k.m_private_image);
-            p_j2k.m_private_image = std::ptr::null_mut::<opj_image_t>();
+            p_j2k.m_private_image = None; // drop + release
             return 0i32;
         }
         /* customization of the encoding */
         if opj_j2k_setup_header_reading(p_j2k, &mut procedure_list, p_manager) == 0 {
-            opj_image_destroy(p_j2k.m_private_image);
-            p_j2k.m_private_image = std::ptr::null_mut::<opj_image_t>();
+            p_j2k.m_private_image = None; // drop + release
             return 0i32;
         }
         /* read header */
         if opj_j2k_exec(p_j2k, &mut procedure_list, p_stream, p_manager) == 0 {
-            opj_image_destroy(p_j2k.m_private_image);
-            p_j2k.m_private_image = std::ptr::null_mut::<opj_image_t>();
+            p_j2k.m_private_image = None; // drop + release
             return 0i32;
         }
         *p_image = opj_image_create0();
@@ -7576,7 +7572,7 @@ pub(crate) fn opj_j2k_read_header(
             return 0i32;
         }
         /* Copy codestream image information to the output image */
-        opj_copy_image_header(p_j2k.m_private_image, *p_image);
+        opj_copy_image_header(p_j2k.private_image_ptr(), *p_image);
         /*Allocate and initialize some elements of codestrem index*/
         if opj_j2k_allocate_tile_element_cstr_index(p_j2k) == 0 {
             opj_image_destroy(*p_image);
@@ -7689,7 +7685,7 @@ fn opj_j2k_mct_validation(
                     let mut l_tccp = (*l_tcp).tccps.as_mut_ptr();
                     l_is_valid &= (!(*l_tcp).m_mct_coding_matrix.is_empty()) as core::ffi::c_int;
                     j = 0 as OPJ_UINT32;
-                    while j < (*p_j2k.m_private_image).numcomps {
+                    while j < p_j2k.private_image().numcomps {
                         l_is_valid &= ((*l_tccp).qmfbid & 1u32 == 0) as core::ffi::c_int;
                         l_tccp = l_tccp.offset(1);
                         j += 1;
@@ -8223,7 +8219,7 @@ fn opj_j2k_copy_default_tcp_and_create_tcd(
         let mut l_offset: OPJ_UINT32 = 0;
         /* preconditions */
 
-        l_image = p_j2k.m_private_image;
+        l_image = p_j2k.private_image_ptr();
         l_nb_tiles = p_j2k.m_cp.th.wrapping_mul(p_j2k.m_cp.tw);
         l_tcp = p_j2k.m_cp.tcps.as_mut_ptr();
         l_default_tcp = p_j2k.decoder_default_tcp_ptr();
@@ -8330,12 +8326,20 @@ impl Drop for opj_j2k {
                 .as_deref()
                 .map(|b| (&b.raw) as *const opj_codestream_index_t)
                 .unwrap_or(std::ptr::null());
+            let priv_ptr: *const opj_image_t = self
+                .m_private_image
+                .as_deref()
+                .map_or(std::ptr::null(), |img| img as *const _);
+            let out_ptr: *const opj_image_t = self
+                .m_output_image
+                .as_deref()
+                .map_or(std::ptr::null(), |img| img as *const _);
             eprintln!(
         "[openjp2] drop opj_j2k: self={:p} is_decoder={} private_image={:p} output_image={:p} cstr_index={:p}",
         self,
         self.m_is_decoder,
-        self.m_private_image,
-        self.m_output_image,
+        priv_ptr,
+        out_ptr,
         cstr_ptr
       );
         }
@@ -8352,23 +8356,13 @@ impl Drop for opj_j2k {
             }
             j2k_clear_cstr_index_contents_internal((&mut cstr.raw) as *mut opj_codestream_index_t);
         }
-        // m_private_image and m_output_image are raw-pointer-owned; must free manually.
+        // m_private_image and m_output_image are now Option<Box<opj_image_t>> —
+        // dropping them automatically calls opj_image::drop() which cleans up comps + icc.
         if trace {
-            eprintln!(
-                "[openjp2] drop opj_j2k: destroy private_image={:p}",
-                self.m_private_image
-            );
+            eprintln!("[openjp2] drop opj_j2k: dropping private_image and output_image");
         }
-        opj_image_destroy(self.m_private_image);
-        self.m_private_image = std::ptr::null_mut::<opj_image_t>();
-        if trace {
-            eprintln!(
-                "[openjp2] drop opj_j2k: destroy output_image={:p}",
-                self.m_output_image
-            );
-        }
-        opj_image_destroy(self.m_output_image);
-        self.m_output_image = std::ptr::null_mut::<opj_image_t>();
+        drop(self.m_private_image.take());
+        drop(self.m_output_image.take());
         if trace {
             eprintln!("[openjp2] drop opj_j2k: done");
         }
@@ -8988,10 +8982,10 @@ pub(crate) fn opj_j2k_decode_tile(
         /* to the full image dimension. This is a bit surprising that */
         /* opj_set_decode_area() is only used to determine intersecting tiles, */
         /* but full tile decoding is done */
-        l_image_for_bounds = if !p_j2k.m_output_image.is_null() {
-            p_j2k.m_output_image
+        l_image_for_bounds = if p_j2k.m_output_image.is_some() {
+            p_j2k.output_image_mut() as *mut opj_image_t
         } else {
-            p_j2k.m_private_image
+            p_j2k.private_image_ptr()
         };
         let numcomps_to_decode = p_j2k.decoder().m_numcomps_to_decode;
         let comps_indices_ptr = p_j2k.decoder().m_comps_indices_to_decode.as_ptr();
@@ -9385,7 +9379,7 @@ pub(crate) fn opj_j2k_set_decoded_components(
     unsafe {
         let numcomps = compenents.len() as u32;
         let comps_indices = compenents.as_ptr();
-        if p_j2k.m_private_image.is_null() {
+        if p_j2k.m_private_image.is_none() {
             event_msg!(
                 p_manager,
                 EVT_ERROR,
@@ -9395,7 +9389,7 @@ pub(crate) fn opj_j2k_set_decoded_components(
         }
         let mut already_mapped = std::collections::BTreeSet::new();
         for comp in compenents {
-            if *comp >= (*p_j2k.m_private_image).numcomps {
+            if *comp >= p_j2k.private_image().numcomps {
                 event_msg!(p_manager, EVT_ERROR, "Invalid component index: %u\n", *comp,);
                 return 0i32;
             }
@@ -9432,7 +9426,7 @@ pub(crate) fn opj_j2k_set_decode_area(
 ) -> OPJ_BOOL {
     unsafe {
         let mut l_cp: *mut opj_cp_t = &mut p_j2k.m_cp;
-        let mut l_image = p_j2k.m_private_image;
+        let mut l_image = p_j2k.private_image_ptr();
         let mut ret: OPJ_BOOL = 0;
         let mut it_comp: OPJ_UINT32 = 0;
         if !(p_j2k.m_cp.tw == 1u32
@@ -9638,8 +9632,8 @@ impl opj_j2k {
             } else {
                 J2kSpecificParam::Encoder(opj_j2k_enc_t::default())
             },
-            m_private_image: std::ptr::null_mut(),
-            m_output_image: std::ptr::null_mut(),
+            m_private_image: None,
+            m_output_image: None,
             m_cp: opj_cp::default(),
             cstr_index: None,
             m_current_tile_number: 0,
@@ -9709,7 +9703,7 @@ fn opj_j2k_get_SPCod_SPCoc_size(
         /* preconditions again */
 
         assert!(p_tile_no < (*l_cp).tw.wrapping_mul((*l_cp).th));
-        assert!(p_comp_no < (*p_j2k.m_private_image).numcomps);
+        assert!(p_comp_no < p_j2k.private_image().numcomps);
         if (*l_tccp).csty & 0x1u32 != 0 {
             (5u32).wrapping_add((*l_tccp).numresolutions)
         } else {
@@ -9810,7 +9804,7 @@ fn opj_j2k_write_SPCod_SPCoc(
         /* preconditions again */
         /* SPcoc (E) */
         assert!(p_tile_no < (*l_cp).tw.wrapping_mul((*l_cp).th));
-        assert!(p_comp_no < (*p_j2k.m_private_image).numcomps); /* SPcoc (G) */
+        assert!(p_comp_no < p_j2k.private_image().numcomps); /* SPcoc (G) */
         if *p_header_size < 5u32 {
             event_msg!(p_manager, EVT_ERROR, "Error writing SPCod SPCoc element\n",); /* SPcoc (H) */
             return 0i32;
@@ -9882,7 +9876,7 @@ fn opj_j2k_read_SPCod_SPCoc(
             p_j2k.decoder_default_tcp_ptr()
         };
         /* precondition again */
-        assert!(compno < (*p_j2k.m_private_image).numcomps);
+        assert!(compno < p_j2k.private_image().numcomps);
         l_tccp = &mut (&mut (*l_tcp).tccps)[compno as usize] as *mut opj_tccp_t;
         l_current_ptr = p_header_data;
         /* make sure room is sufficient */
@@ -10020,7 +10014,7 @@ fn opj_j2k_copy_tile_component_parameters(mut p_j2k: &mut opj_j2k) {
             .numresolutions
             .wrapping_mul(core::mem::size_of::<OPJ_UINT32>() as OPJ_UINT32);
         i = 1 as OPJ_UINT32;
-        while i < (*p_j2k.m_private_image).numcomps {
+        while i < p_j2k.private_image().numcomps {
             (*l_copied_tccp).numresolutions = (*l_ref_tccp).numresolutions;
             (*l_copied_tccp).cblkw = (*l_ref_tccp).cblkw;
             (*l_copied_tccp).cblkh = (*l_ref_tccp).cblkh;
@@ -10067,7 +10061,7 @@ fn opj_j2k_get_SQcd_SQcc_size(
         /* preconditions again */
 
         assert!(p_tile_no < (*l_cp).tw.wrapping_mul((*l_cp).th));
-        assert!(p_comp_no < (*p_j2k.m_private_image).numcomps);
+        assert!(p_comp_no < p_j2k.private_image().numcomps);
         l_num_bands = if (*l_tccp).qntsty == 1u32 {
             1u32
         } else {
@@ -10194,7 +10188,7 @@ fn opj_j2k_write_SQcd_SQcc(
         /* preconditions again */
         /* SPqcx_i */
         assert!(p_tile_no < (*l_cp).tw.wrapping_mul((*l_cp).th));
-        assert!(p_comp_no < (*p_j2k.m_private_image).numcomps); /* SPqcx_i */
+        assert!(p_comp_no < p_j2k.private_image().numcomps); /* SPqcx_i */
         l_num_bands = if (*l_tccp).qntsty == 1u32 {
             1u32
         } else {
@@ -10288,7 +10282,7 @@ fn opj_j2k_read_SQcd_SQcc(
             p_j2k.decoder_default_tcp_ptr()
         };
         /* precondition again*/
-        assert!(p_comp_no < (*p_j2k.m_private_image).numcomps);
+        assert!(p_comp_no < p_j2k.private_image().numcomps);
         l_tccp = &mut (&mut (*l_tcp).tccps)[p_comp_no as usize] as *mut opj_tccp_t;
         l_current_ptr = p_header_data;
         if *p_header_size < 1u32 {
@@ -10396,7 +10390,7 @@ fn opj_j2k_copy_tile_quantization_parameters(mut p_j2k: &mut opj_j2k) {
         l_size = ((3i32 * 33i32 - 2i32) as usize)
             .wrapping_mul(core::mem::size_of::<opj_stepsize_t>()) as OPJ_UINT32;
         i = 1 as OPJ_UINT32;
-        while i < (*p_j2k.m_private_image).numcomps {
+        while i < p_j2k.private_image().numcomps {
             (*l_copied_tccp).qntsty = (*l_ref_tccp).qntsty;
             (*l_copied_tccp).numgbits = (*l_ref_tccp).numgbits;
             memcpy(
@@ -10519,23 +10513,23 @@ pub(crate) fn j2k_dump(mut p_j2k: &mut opj_j2k, mut flag: OPJ_INT32, mut out_str
             return;
         }
         /* Dump the image_header */
-        if flag & 1i32 != 0 && !p_j2k.m_private_image.is_null() {
-            j2k_dump_image_header(&mut *p_j2k.m_private_image, 0i32, out_stream);
+        if flag & 1i32 != 0 && p_j2k.m_private_image.is_some() {
+            j2k_dump_image_header(p_j2k.private_image_mut(), 0i32, out_stream);
         }
         /* Dump the codestream info from main header */
-        if flag & 2i32 != 0 && !p_j2k.m_private_image.is_null() {
+        if flag & 2i32 != 0 && p_j2k.m_private_image.is_some() {
             opj_j2k_dump_MH_info(p_j2k, out_stream);
         }
         /* Dump all tile/codestream info */
         if flag & 8i32 != 0 {
             let mut l_nb_tiles = p_j2k.m_cp.th.wrapping_mul(p_j2k.m_cp.tw);
             let mut i: OPJ_UINT32 = 0;
-            if !p_j2k.m_private_image.is_null() {
+            if p_j2k.m_private_image.is_some() {
                 i = 0 as OPJ_UINT32;
                 while i < l_nb_tiles {
                     opj_j2k_dump_tile_info(
                         &mut p_j2k.m_cp.tcps[i as usize] as *mut opj_tcp_t,
-                        (*p_j2k.m_private_image).numcomps as OPJ_INT32,
+                        p_j2k.private_image().numcomps as OPJ_INT32,
                         out_stream,
                     );
                     i += 1;
@@ -10705,7 +10699,7 @@ fn opj_j2k_dump_MH_info(mut p_j2k: &mut opj_j2k, mut out_stream: *mut FILE) {
         );
         opj_j2k_dump_tile_info(
             p_j2k.decoder_default_tcp_ptr(),
-            (*p_j2k.m_private_image).numcomps as OPJ_INT32,
+            p_j2k.private_image().numcomps as OPJ_INT32,
             out_stream,
         );
         fprintf!(out_stream, "}\n",);
@@ -10792,7 +10786,7 @@ pub(crate) fn j2k_dump_image_comp_header(
 pub(crate) fn j2k_get_cstr_info(mut p_j2k: &mut opj_j2k) -> *mut opj_codestream_info_v2_t {
     unsafe {
         let mut compno: OPJ_UINT32 = 0;
-        let mut numcomps = (*p_j2k.m_private_image).numcomps;
+        let mut numcomps = p_j2k.private_image().numcomps;
         let mut l_default_tile = std::ptr::null_mut::<opj_tcp_t>();
         let mut cstr_info = opj_calloc(
             1i32 as size_t,
@@ -10801,7 +10795,7 @@ pub(crate) fn j2k_get_cstr_info(mut p_j2k: &mut opj_j2k) -> *mut opj_codestream_
         if cstr_info.is_null() {
             return std::ptr::null_mut::<opj_codestream_info_v2_t>();
         }
-        (*cstr_info).nbcomps = (*p_j2k.m_private_image).numcomps;
+        (*cstr_info).nbcomps = p_j2k.private_image().numcomps;
         (*cstr_info).tx0 = p_j2k.m_cp.tx0;
         (*cstr_info).ty0 = p_j2k.m_cp.ty0;
         (*cstr_info).tdx = p_j2k.m_cp.tdx;
@@ -11084,7 +11078,7 @@ fn opj_j2k_are_all_used_components_decoded(
             compno = 0 as OPJ_UINT32;
             while compno < p_j2k.decoder().m_numcomps_to_decode {
                 let mut dec_compno = p_j2k.decoder().m_comps_indices_to_decode[compno as usize];
-                if (*(*p_j2k.m_output_image).comps.offset(dec_compno as isize))
+                if (*p_j2k.output_image().comps.offset(dec_compno as isize))
                     .data
                     .is_null()
                 {
@@ -11100,8 +11094,8 @@ fn opj_j2k_are_all_used_components_decoded(
             }
         } else {
             compno = 0 as OPJ_UINT32;
-            while compno < (*p_j2k.m_output_image).numcomps {
-                if (*(*p_j2k.m_output_image).comps.offset(compno as isize))
+            while compno < p_j2k.output_image().numcomps {
+                if (*p_j2k.output_image().comps.offset(compno as isize))
                     .data
                     .is_null()
                 {
@@ -11144,10 +11138,10 @@ fn opj_j2k_decode_tiles(
             && p_j2k.m_cp.th == 1u32
             && p_j2k.m_cp.tx0 == 0u32
             && p_j2k.m_cp.ty0 == 0u32
-            && (*p_j2k.m_output_image).x0 == 0u32
-            && (*p_j2k.m_output_image).y0 == 0u32
-            && (*p_j2k.m_output_image).x1 == p_j2k.m_cp.tdx
-            && (*p_j2k.m_output_image).y1 == p_j2k.m_cp.tdy
+            && p_j2k.output_image().x0 == 0u32
+            && p_j2k.output_image().y0 == 0u32
+            && p_j2k.output_image().x1 == p_j2k.m_cp.tdx
+            && p_j2k.output_image().y1 == p_j2k.m_cp.tdy
         {
             let mut i: OPJ_UINT32 = 0;
             if !opj_j2k_read_tile_header(p_j2k, p_stream, &mut tile_info, p_manager) {
@@ -11159,10 +11153,10 @@ fn opj_j2k_decode_tiles(
             }
             /* Transfer TCD data to output image data */
             i = 0 as OPJ_UINT32;
-            while i < (*p_j2k.m_output_image).numcomps {
-                (*(*p_j2k.m_output_image).comps.offset(i as isize))
+            while i < p_j2k.output_image().numcomps {
+                (*p_j2k.output_image().comps.offset(i as isize))
                     .set_data_ptr((*p_j2k.m_tcd.tcd_image.tiles.comps.offset(i as isize)).data);
-                (*(*p_j2k.m_output_image).comps.offset(i as isize)).resno_decoded =
+                (*p_j2k.output_image().comps.offset(i as isize)).resno_decoded =
                     (*(*p_j2k.m_tcd.image).comps.offset(i as isize)).resno_decoded;
                 (*p_j2k.m_tcd.tcd_image.tiles.comps.offset(i as isize)).data =
                     std::ptr::null_mut::<OPJ_INT32>();
@@ -11203,15 +11197,17 @@ fn opj_j2k_decode_tiles(
                 tile_info.index.wrapping_add(1u32),
                 p_j2k.m_cp.th.wrapping_mul(p_j2k.m_cp.tw),
             );
-            if opj_j2k_update_image_data(&mut p_j2k.m_tcd, &mut *p_j2k.m_output_image) == 0 {
+            // SAFETY: disjoint borrow — m_tcd and m_output_image are independent fields of p_j2k.
+            let output_img = p_j2k.m_output_image.as_deref_mut().unwrap() as *mut opj_image;
+            if opj_j2k_update_image_data(&mut p_j2k.m_tcd, &mut *output_img) == 0 {
                 return 0i32;
             }
             if !(p_j2k.m_cp.tw == 1u32
                 && p_j2k.m_cp.th == 1u32
-                && !((*p_j2k.m_output_image).x0 == (*p_j2k.m_private_image).x0
-                    && (*p_j2k.m_output_image).y0 == (*p_j2k.m_private_image).y0
-                    && (*p_j2k.m_output_image).x1 == (*p_j2k.m_private_image).x1
-                    && (*p_j2k.m_output_image).y1 == (*p_j2k.m_private_image).y1))
+                && !(p_j2k.output_image().x0 == p_j2k.private_image().x0
+                    && p_j2k.output_image().y0 == p_j2k.private_image().y0
+                    && p_j2k.output_image().x1 == p_j2k.private_image().x1
+                    && p_j2k.output_image().y1 == p_j2k.private_image().y1))
             {
                 let tcp = &mut p_j2k.m_cp.tcps[tile_info.index as usize];
                 tcp.m_data.clear();
@@ -11335,7 +11331,9 @@ fn opj_j2k_decode_one_tile(
                 tile_info.index.wrapping_add(1u32),
                 p_j2k.m_cp.th.wrapping_mul(p_j2k.m_cp.tw),
             );
-            if opj_j2k_update_image_data(&mut p_j2k.m_tcd, &mut *p_j2k.m_output_image) == 0 {
+            // SAFETY: disjoint borrow — m_tcd and m_output_image are independent fields of p_j2k.
+            let output_img = p_j2k.m_output_image.as_deref_mut().unwrap() as *mut opj_image;
+            if opj_j2k_update_image_data(&mut p_j2k.m_tcd, &mut *output_img) == 0 {
                 return 0i32;
             }
             {
@@ -11410,26 +11408,26 @@ fn opj_j2k_move_data_from_codec_to_output_image(
             while compno < p_j2k.decoder().m_numcomps_to_decode {
                 let mut src_compno = p_j2k.decoder().m_comps_indices_to_decode[compno as usize];
                 newcomps[compno as usize]
-                    .copy_props(&*(*p_j2k.m_output_image).comps.offset(src_compno as isize));
+                    .copy_props(&*p_j2k.output_image().comps.offset(src_compno as isize));
                 newcomps[compno as usize].resno_decoded =
-                    (*(*p_j2k.m_output_image).comps.offset(src_compno as isize)).resno_decoded;
+                    (*p_j2k.output_image().comps.offset(src_compno as isize)).resno_decoded;
                 newcomps[compno as usize].data =
-                    (*(*p_j2k.m_output_image).comps.offset(src_compno as isize)).data;
+                    (*p_j2k.output_image().comps.offset(src_compno as isize)).data;
                 let fresh44 =
-                    &mut (*(*p_j2k.m_output_image).comps.offset(src_compno as isize)).data;
+                    &mut (*p_j2k.output_image().comps.offset(src_compno as isize)).data;
                 *fresh44 = std::ptr::null_mut::<OPJ_INT32>();
                 compno += 1;
             }
             compno = 0 as OPJ_UINT32;
             while compno < p_image.numcomps {
-                assert!((*(*p_j2k.m_output_image).comps.offset(compno as isize))
+                assert!((*p_j2k.output_image().comps.offset(compno as isize))
                     .data
                     .is_null());
                 opj_image_data_free(
-                    (*(*p_j2k.m_output_image).comps.offset(compno as isize)).data
+                    (*p_j2k.output_image().comps.offset(compno as isize)).data
                         as *mut core::ffi::c_void,
                 );
-                let fresh45 = &mut (*(*p_j2k.m_output_image).comps.offset(compno as isize)).data;
+                let fresh45 = &mut (*p_j2k.output_image().comps.offset(compno as isize)).data;
                 *fresh45 = std::ptr::null_mut::<OPJ_INT32>();
                 compno += 1;
             }
@@ -11449,8 +11447,8 @@ fn opj_j2k_move_data_from_codec_to_output_image(
             compno = 0 as OPJ_UINT32;
             while compno < p_image.numcomps {
                 (*p_image.comps.offset(compno as isize)).resno_decoded =
-                    (*(*p_j2k.m_output_image).comps.offset(compno as isize)).resno_decoded;
-                let data = (*(*p_j2k.m_output_image).comps.offset(compno as isize)).take_data_ptr();
+                    (*p_j2k.output_image().comps.offset(compno as isize)).resno_decoded;
+                let data = (*p_j2k.output_image().comps.offset(compno as isize)).take_data_ptr();
                 (*p_image.comps.offset(compno as isize)).set_data_ptr(data);
                 compno += 1;
             }
@@ -11471,9 +11469,9 @@ pub(crate) fn opj_j2k_decode(
         /* We could potentially always execute it, if we don't allow people to do */
         /* opj_read_header(), modify x0,y0,x1,y1 of returned image an call opj_decode_image() */
         if p_j2k.m_cp.m_specific_param.dec().m_reduce > 0u32
-            && !p_j2k.m_private_image.is_null()
-            && (*p_j2k.m_private_image).numcomps > 0u32
-            && (*(*p_j2k.m_private_image).comps.offset(0)).factor
+            && p_j2k.m_private_image.is_some()
+            && p_j2k.private_image().numcomps > 0u32
+            && (*p_j2k.private_image().comps.offset(0)).factor
                 == p_j2k.m_cp.m_specific_param.dec().m_reduce
             && p_image.numcomps > 0u32
             && (*p_image.comps.offset(0)).factor == 0u32
@@ -11492,13 +11490,13 @@ pub(crate) fn opj_j2k_decode(
                 return 0i32;
             }
         }
-        if p_j2k.m_output_image.is_null() {
-            p_j2k.m_output_image = opj_image_create0();
-            if p_j2k.m_output_image.is_null() {
+        if p_j2k.m_output_image.is_none() {
+            p_j2k.m_output_image = Some(opj_image::new());
+            if p_j2k.m_output_image.is_none() {
                 return 0i32;
             }
         }
-        opj_copy_image_header(p_image, p_j2k.m_output_image);
+        opj_copy_image_header(p_image, p_j2k.output_image_mut() as *mut opj_image_t);
         /* customization of the decoding */
         let mut procedure_list = opj_j2k_proc_list_t::new();
         if opj_j2k_setup_decoding(p_j2k, &mut procedure_list, p_manager) == 0 {
@@ -11506,8 +11504,7 @@ pub(crate) fn opj_j2k_decode(
         }
         /* Decode the codestream */
         if opj_j2k_exec(p_j2k, &mut procedure_list, p_stream, p_manager) == 0 {
-            opj_image_destroy(p_j2k.m_private_image);
-            p_j2k.m_private_image = std::ptr::null_mut::<opj_image_t>();
+            p_j2k.m_private_image = None; // drop + release
             return 0i32;
         }
         /* Move data and copy one information from codec to output image*/
@@ -11527,7 +11524,7 @@ pub(crate) fn opj_j2k_get_tile(
         let mut l_tile_x: OPJ_UINT32 = 0;
         let mut l_tile_y: OPJ_UINT32 = 0;
         let mut l_img_comp = std::ptr::null_mut::<opj_image_comp_t>();
-        if p_image.numcomps < (*p_j2k.m_private_image).numcomps {
+        if p_image.numcomps < p_j2k.private_image().numcomps {
             event_msg!(
                 p_manager,
                 EVT_ERROR,
@@ -11551,37 +11548,37 @@ pub(crate) fn opj_j2k_get_tile(
         p_image.x0 = l_tile_x
             .wrapping_mul(p_j2k.m_cp.tdx)
             .wrapping_add(p_j2k.m_cp.tx0);
-        if p_image.x0 < (*p_j2k.m_private_image).x0 {
-            p_image.x0 = (*p_j2k.m_private_image).x0
+        if p_image.x0 < p_j2k.private_image().x0 {
+            p_image.x0 = p_j2k.private_image().x0
         }
         p_image.x1 = l_tile_x
             .wrapping_add(1u32)
             .wrapping_mul(p_j2k.m_cp.tdx)
             .wrapping_add(p_j2k.m_cp.tx0);
-        if p_image.x1 > (*p_j2k.m_private_image).x1 {
-            p_image.x1 = (*p_j2k.m_private_image).x1
+        if p_image.x1 > p_j2k.private_image().x1 {
+            p_image.x1 = p_j2k.private_image().x1
         }
         p_image.y0 = l_tile_y
             .wrapping_mul(p_j2k.m_cp.tdy)
             .wrapping_add(p_j2k.m_cp.ty0);
-        if p_image.y0 < (*p_j2k.m_private_image).y0 {
-            p_image.y0 = (*p_j2k.m_private_image).y0
+        if p_image.y0 < p_j2k.private_image().y0 {
+            p_image.y0 = p_j2k.private_image().y0
         }
         p_image.y1 = l_tile_y
             .wrapping_add(1u32)
             .wrapping_mul(p_j2k.m_cp.tdy)
             .wrapping_add(p_j2k.m_cp.ty0);
-        if p_image.y1 > (*p_j2k.m_private_image).y1 {
-            p_image.y1 = (*p_j2k.m_private_image).y1
+        if p_image.y1 > p_j2k.private_image().y1 {
+            p_image.y1 = p_j2k.private_image().y1
         }
 
         l_img_comp = p_image.comps;
         compno = 0 as OPJ_UINT32;
-        while compno < (*p_j2k.m_private_image).numcomps {
+        while compno < p_j2k.private_image().numcomps {
             let mut l_comp_x1: OPJ_INT32 = 0;
             let mut l_comp_y1: OPJ_INT32 = 0;
 
-            (*l_img_comp).factor = (*(*p_j2k.m_private_image).comps.offset(compno as isize)).factor;
+            (*l_img_comp).factor = (*p_j2k.private_image().comps.offset(compno as isize)).factor;
 
             (*l_img_comp).x0 = opj_uint_ceildiv(p_image.x0, (*l_img_comp).dx);
             (*l_img_comp).y0 = opj_uint_ceildiv(p_image.y0, (*l_img_comp).dy);
@@ -11601,11 +11598,11 @@ pub(crate) fn opj_j2k_get_tile(
             l_img_comp = l_img_comp.offset(1);
             compno += 1;
         }
-        if p_image.numcomps > (*p_j2k.m_private_image).numcomps {
+        if p_image.numcomps > p_j2k.private_image().numcomps {
             /* Can happen when calling repeatdly opj_get_decoded_tile() on an
              * image with a color palette, where color palette expansion is done
              * later in jp2.c */
-            compno = (*p_j2k.m_private_image).numcomps;
+            compno = p_j2k.private_image().numcomps;
             while compno < p_image.numcomps {
                 opj_image_data_free(
                     (*p_image.comps.offset(compno as isize)).data as *mut core::ffi::c_void,
@@ -11614,18 +11611,18 @@ pub(crate) fn opj_j2k_get_tile(
                 *fresh48 = std::ptr::null_mut::<OPJ_INT32>();
                 compno += 1;
             }
-            p_image.numcomps = (*p_j2k.m_private_image).numcomps
+            p_image.numcomps = p_j2k.private_image().numcomps
         }
         /* Destroy the previous output image*/
-        if !p_j2k.m_output_image.is_null() {
-            opj_image_destroy(p_j2k.m_output_image);
+        if p_j2k.m_output_image.is_some() {
+            drop(p_j2k.m_output_image.take());
         }
         /* Create the output image from the information previously computed*/
-        p_j2k.m_output_image = opj_image_create0();
-        if p_j2k.m_output_image.is_null() {
+        p_j2k.m_output_image = Some(opj_image::new());
+        if p_j2k.m_output_image.is_none() {
             return 0i32;
         }
-        opj_copy_image_header(p_image, p_j2k.m_output_image);
+        opj_copy_image_header(p_image, p_j2k.output_image_mut() as *mut opj_image_t);
         p_j2k.decoder().m_tile_ind_to_dec = tile_index as OPJ_INT32;
         let mut procedure_list = opj_j2k_proc_list_t::new();
         /* customization of the decoding */
@@ -11634,8 +11631,7 @@ pub(crate) fn opj_j2k_get_tile(
         }
         /* Decode the codestream */
         if opj_j2k_exec(p_j2k, &mut procedure_list, p_stream, p_manager) == 0 {
-            opj_image_destroy(p_j2k.m_private_image);
-            p_j2k.m_private_image = std::ptr::null_mut::<opj_image_t>();
+            p_j2k.m_private_image = None; // drop + release
             return 0i32;
         }
         /* Move data and copy one information from codec to output image*/
@@ -11651,8 +11647,8 @@ pub(crate) fn opj_j2k_set_decoded_resolution_factor(
     unsafe {
         let mut it_comp: OPJ_UINT32 = 0;
         p_j2k.m_cp.m_specific_param.dec_mut().m_reduce = res_factor;
-        if !p_j2k.m_private_image.is_null()
-            && !(*p_j2k.m_private_image).comps.is_null()
+        if p_j2k.m_private_image.is_some()
+            && !p_j2k.private_image().comps.is_null()
             && p_j2k.decoder().m_default_tcp.is_some()
             && !p_j2k
                 .decoder()
@@ -11663,7 +11659,7 @@ pub(crate) fn opj_j2k_set_decoded_resolution_factor(
                 .is_empty()
         {
             it_comp = 0 as OPJ_UINT32;
-            while it_comp < (*p_j2k.m_private_image).numcomps {
+            while it_comp < p_j2k.private_image().numcomps {
                 let mut max_res = p_j2k.decoder().m_default_tcp.as_ref().unwrap().tccps
                     [it_comp as usize]
                     .numresolutions;
@@ -11675,7 +11671,7 @@ pub(crate) fn opj_j2k_set_decoded_resolution_factor(
           );
                     return 0i32;
                 }
-                (*(*p_j2k.m_private_image).comps.offset(it_comp as isize)).factor = res_factor;
+                (*p_j2k.private_image().comps.offset(it_comp as isize)).factor = res_factor;
                 it_comp += 1;
             }
             return 1i32;
@@ -11853,12 +11849,12 @@ pub(crate) fn opj_j2k_start_compress(
     /* preconditions */
 
     unsafe {
-        p_j2k.m_private_image = opj_image_create0();
-        if p_j2k.m_private_image.is_null() {
+        p_j2k.m_private_image = Some(opj_image::new());
+        if p_j2k.m_private_image.is_none() {
             event_msg!(p_manager, EVT_ERROR, "Failed to allocate image header.",);
             return 0i32;
         }
-        opj_copy_image_header(p_image, p_j2k.m_private_image);
+        opj_copy_image_header(p_image, p_j2k.private_image_ptr());
         /* TODO_MSD: Find a better way */
         if !p_image.comps.is_null() {
             let mut it_comp: OPJ_UINT32 = 0;
@@ -11866,7 +11862,7 @@ pub(crate) fn opj_j2k_start_compress(
             while it_comp < p_image.numcomps {
                 if !(*p_image.comps.offset(it_comp as isize)).data.is_null() {
                     let fresh49 =
-                        &mut (*(*p_j2k.m_private_image).comps.offset(it_comp as isize)).data;
+                        &mut (*p_j2k.private_image().comps.offset(it_comp as isize)).data;
                     *fresh49 = (*p_image.comps.offset(it_comp as isize)).data;
                     let fresh50 = &mut (*p_image.comps.offset(it_comp as isize)).data;
                     *fresh50 = std::ptr::null_mut::<OPJ_INT32>()
@@ -12528,10 +12524,12 @@ fn opj_j2k_init_info(
 
     unsafe {
         /* TODO mergeV2: check this part which use cstr_info */
+        // SAFETY: disjoint borrow — m_cp, m_specific_param, and m_private_image are independent fields.
+        let priv_img = p_j2k.m_private_image.as_deref_mut().unwrap() as *mut opj_image;
         opj_j2k_calculate_tp(
             &mut p_j2k.m_cp,
             &mut p_j2k.encoder().m_total_tile_parts,
-            &mut *p_j2k.m_private_image,
+            &mut *priv_img,
             p_manager,
         )
     }
@@ -12551,7 +12549,8 @@ fn opj_j2k_create_tcd(
 ) -> OPJ_BOOL {
     /* preconditions */
 
-    if opj_tcd_init(&mut p_j2k.m_tcd, p_j2k.m_private_image, &mut p_j2k.m_cp) == 0 {
+    let l_image = p_j2k.private_image_ptr();
+    if opj_tcd_init(&mut p_j2k.m_tcd, l_image, &mut p_j2k.m_cp) == 0 {
         return 0i32;
     }
     1i32
