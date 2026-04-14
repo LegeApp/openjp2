@@ -3252,49 +3252,15 @@ fn opj_j2k_read_ppm(
     p_header_data = p_header_data.offset(1);
     p_header_size = p_header_size.wrapping_sub(1);
     /* check allocation needed */
-    if (*l_cp).ppm_markers.is_null() {
+    if (*l_cp).ppm_markers.is_empty() {
       /* first PPM marker */
-      let mut l_newCount = l_Z_ppm.wrapping_add(1u32); /* can't overflow, l_Z_ppm is UINT8 */
-      assert!((*l_cp).ppm_markers_count == 0u32);
-      (*l_cp).ppm_markers =
-        opj_calloc(l_newCount as size_t, core::mem::size_of::<opj_ppx>()) as *mut opj_ppx;
-      if (*l_cp).ppm_markers.is_null() {
-        event_msg!(
-          p_manager,
-          EVT_ERROR,
-          "Not enough memory to read PPM marker\n",
-        );
-        return 0i32;
-      }
-      (*l_cp).ppm_markers_count = l_newCount
-    } else if (*l_cp).ppm_markers_count <= l_Z_ppm {
-      let mut l_newCount_0 = l_Z_ppm.wrapping_add(1u32);
-      let mut new_ppm_markers = std::ptr::null_mut::<opj_ppx>();
-      new_ppm_markers = opj_realloc(
-        (*l_cp).ppm_markers as *mut core::ffi::c_void,
-        (l_newCount_0 as usize).wrapping_mul(core::mem::size_of::<opj_ppx>()),
-      ) as *mut opj_ppx;
-      if new_ppm_markers.is_null() {
-        /* clean up to be done on l_cp destruction */
-        event_msg!(
-          p_manager,
-          EVT_ERROR,
-          "Not enough memory to read PPM marker\n",
-        );
-        return 0i32;
-      }
-      (*l_cp).ppm_markers = new_ppm_markers;
-      memset(
-        (*l_cp)
-          .ppm_markers
-          .offset((*l_cp).ppm_markers_count as isize) as *mut core::ffi::c_void,
-        0i32,
-        (l_newCount_0.wrapping_sub((*l_cp).ppm_markers_count) as usize)
-          .wrapping_mul(core::mem::size_of::<opj_ppx>()),
-      );
-      (*l_cp).ppm_markers_count = l_newCount_0
+      let l_new_count = l_Z_ppm.wrapping_add(1u32); /* can't overflow, l_Z_ppm is UINT8 */
+      (*l_cp).ppm_markers.resize(l_new_count as usize, opj_ppx::default());
+    } else if (*l_cp).ppm_markers.len() as u32 <= l_Z_ppm {
+      let l_new_count = l_Z_ppm.wrapping_add(1u32);
+      (*l_cp).ppm_markers.resize(l_new_count as usize, opj_ppx::default());
     }
-    if !(*(*l_cp).ppm_markers.offset(l_Z_ppm as isize))
+    if !(&mut (*l_cp).ppm_markers)[l_Z_ppm as usize]
       .m_data
       .is_null()
     {
@@ -3302,12 +3268,9 @@ fn opj_j2k_read_ppm(
       event_msg!(p_manager, EVT_ERROR, "Zppm %u already read\n", l_Z_ppm,);
       return 0i32;
     }
-    let fresh12 = &mut (*(*l_cp).ppm_markers.offset(l_Z_ppm as isize)).m_data;
+    let fresh12 = &mut (&mut (*l_cp).ppm_markers)[l_Z_ppm as usize].m_data;
     *fresh12 = opj_malloc(p_header_size as size_t) as *mut OPJ_BYTE;
-    if (*(*l_cp).ppm_markers.offset(l_Z_ppm as isize))
-      .m_data
-      .is_null()
-    {
+    if (&mut (*l_cp).ppm_markers)[l_Z_ppm as usize].m_data.is_null() {
       /* clean up to be done on l_cp destruction */
       event_msg!(
         p_manager,
@@ -3316,9 +3279,9 @@ fn opj_j2k_read_ppm(
       );
       return 0i32;
     }
-    (*(*l_cp).ppm_markers.offset(l_Z_ppm as isize)).m_data_size = p_header_size;
+    (&mut (*l_cp).ppm_markers)[l_Z_ppm as usize].m_data_size = p_header_size;
     memcpy(
-      (*(*l_cp).ppm_markers.offset(l_Z_ppm as isize)).m_data as *mut core::ffi::c_void,
+      (&mut (*l_cp).ppm_markers)[l_Z_ppm as usize].m_data as *mut core::ffi::c_void,
       p_header_data as *const core::ffi::c_void,
       p_header_size as usize,
     );
@@ -3345,7 +3308,7 @@ fn opj_j2k_merge_ppm(mut p_cp: *mut opj_cp_t, mut p_manager: &mut opj_event_mgr)
     /* preconditions */
 
     assert!(!p_cp.is_null());
-    assert!((*p_cp).ppm_buffer.is_null());
+    assert!((*p_cp).ppm_buffer.is_empty());
     if !(*p_cp).ppm {
       return 1i32;
     }
@@ -3353,12 +3316,12 @@ fn opj_j2k_merge_ppm(mut p_cp: *mut opj_cp_t, mut p_manager: &mut opj_event_mgr)
     l_ppm_data_size = 0u32;
     l_N_ppm_remaining = 0u32;
     i = 0u32;
-    while i < (*p_cp).ppm_markers_count {
-      if !(*(*p_cp).ppm_markers.offset(i as isize)).m_data.is_null() {
+    while i < (*p_cp).ppm_markers.len() as u32 {
+      if !(&(*p_cp).ppm_markers)[i as usize].m_data.is_null() {
         /* standard doesn't seem to require contiguous Zppm */
         let mut l_N_ppm: OPJ_UINT32 = 0;
-        let mut l_data_size = (*(*p_cp).ppm_markers.offset(i as isize)).m_data_size;
-        let mut l_data: *const OPJ_BYTE = (*(*p_cp).ppm_markers.offset(i as isize)).m_data;
+        let mut l_data_size = (&(*p_cp).ppm_markers)[i as usize].m_data_size;
+        let mut l_data: *const OPJ_BYTE = (&(*p_cp).ppm_markers)[i as usize].m_data;
         if l_N_ppm_remaining >= l_data_size {
           l_N_ppm_remaining =
             (l_N_ppm_remaining as core::ffi::c_uint).wrapping_sub(l_data_size) as OPJ_UINT32;
@@ -3406,28 +3369,23 @@ fn opj_j2k_merge_ppm(mut p_cp: *mut opj_cp_t, mut p_manager: &mut opj_event_mgr)
       event_msg!(p_manager, EVT_ERROR, "Corrupted PPM markers\n",);
       return 0i32;
     }
-    (*p_cp).ppm_buffer = opj_malloc(l_ppm_data_size as size_t) as *mut OPJ_BYTE;
-    if (*p_cp).ppm_buffer.is_null() {
-      event_msg!(
-        p_manager,
-        EVT_ERROR,
-        "Not enough memory to read PPM marker\n",
-      );
-      return 0i32;
-    }
+    (*p_cp).ppm_buffer = alloc::vec![0u8; l_ppm_data_size as usize];
     (*p_cp).ppm_len = l_ppm_data_size;
     l_ppm_data_size = 0u32;
     l_N_ppm_remaining = 0u32;
     i = 0u32;
-    while i < (*p_cp).ppm_markers_count {
-      if !(*(*p_cp).ppm_markers.offset(i as isize)).m_data.is_null() {
+    while i < (*p_cp).ppm_markers.len() as u32 {
+      if !(&(*p_cp).ppm_markers)[i as usize].m_data.is_null() {
         /* standard doesn't seem to require contiguous Zppm */
         let mut l_N_ppm_0: OPJ_UINT32 = 0;
-        let mut l_data_size_0 = (*(*p_cp).ppm_markers.offset(i as isize)).m_data_size;
-        let mut l_data_0: *const OPJ_BYTE = (*(*p_cp).ppm_markers.offset(i as isize)).m_data;
+        let mut l_data_size_0 = (&(*p_cp).ppm_markers)[i as usize].m_data_size;
+        let mut l_data_0: *const OPJ_BYTE = (&(*p_cp).ppm_markers)[i as usize].m_data;
         if l_N_ppm_remaining >= l_data_size_0 {
           memcpy(
-            (*p_cp).ppm_buffer.offset(l_ppm_data_size as isize) as *mut core::ffi::c_void,
+            (*p_cp)
+              .ppm_buffer
+              .as_mut_ptr()
+              .offset(l_ppm_data_size as isize) as *mut core::ffi::c_void,
             l_data_0 as *const core::ffi::c_void,
             l_data_size_0 as usize,
           );
@@ -3438,7 +3396,10 @@ fn opj_j2k_merge_ppm(mut p_cp: *mut opj_cp_t, mut p_manager: &mut opj_event_mgr)
           l_data_size_0 = 0u32
         } else {
           memcpy(
-            (*p_cp).ppm_buffer.offset(l_ppm_data_size as isize) as *mut core::ffi::c_void,
+            (*p_cp)
+              .ppm_buffer
+              .as_mut_ptr()
+              .offset(l_ppm_data_size as isize) as *mut core::ffi::c_void,
             l_data_0 as *const core::ffi::c_void,
             l_N_ppm_remaining as usize,
           );
@@ -3463,7 +3424,10 @@ fn opj_j2k_merge_ppm(mut p_cp: *mut opj_cp_t, mut p_manager: &mut opj_event_mgr)
               (l_data_size_0 as core::ffi::c_uint).wrapping_sub(4u32) as OPJ_UINT32 as OPJ_UINT32;
             if l_data_size_0 >= l_N_ppm_0 {
               memcpy(
-                (*p_cp).ppm_buffer.offset(l_ppm_data_size as isize) as *mut core::ffi::c_void,
+                (*p_cp)
+                  .ppm_buffer
+                  .as_mut_ptr()
+                  .offset(l_ppm_data_size as isize) as *mut core::ffi::c_void,
                 l_data_0 as *const core::ffi::c_void,
                 l_N_ppm_0 as usize,
               );
@@ -3474,7 +3438,10 @@ fn opj_j2k_merge_ppm(mut p_cp: *mut opj_cp_t, mut p_manager: &mut opj_event_mgr)
               l_data_0 = l_data_0.offset(l_N_ppm_0 as isize)
             } else {
               memcpy(
-                (*p_cp).ppm_buffer.offset(l_ppm_data_size as isize) as *mut core::ffi::c_void,
+                (*p_cp)
+                  .ppm_buffer
+                  .as_mut_ptr()
+                  .offset(l_ppm_data_size as isize) as *mut core::ffi::c_void,
                 l_data_0 as *const core::ffi::c_void,
                 l_data_size_0 as usize,
               );
@@ -3488,18 +3455,15 @@ fn opj_j2k_merge_ppm(mut p_cp: *mut opj_cp_t, mut p_manager: &mut opj_event_mgr)
             }
           }
         }
-        opj_free((*(*p_cp).ppm_markers.offset(i as isize)).m_data as *mut core::ffi::c_void);
-        let fresh13 = &mut (*(*p_cp).ppm_markers.offset(i as isize)).m_data;
-        *fresh13 = std::ptr::null_mut::<OPJ_BYTE>();
-        (*(*p_cp).ppm_markers.offset(i as isize)).m_data_size = 0u32
+        opj_free((&(*p_cp).ppm_markers)[i as usize].m_data as *mut core::ffi::c_void);
+        (&mut (*p_cp).ppm_markers)[i as usize].m_data = std::ptr::null_mut::<OPJ_BYTE>();
+        (&mut (*p_cp).ppm_markers)[i as usize].m_data_size = 0u32
       }
       i += 1;
     }
-    (*p_cp).ppm_data = (*p_cp).ppm_buffer;
+    (*p_cp).ppm_data = (*p_cp).ppm_buffer.as_mut_ptr();
     (*p_cp).ppm_data_size = (*p_cp).ppm_len;
-    (*p_cp).ppm_markers_count = 0u32;
-    opj_free((*p_cp).ppm_markers as *mut core::ffi::c_void);
-    (*p_cp).ppm_markers = std::ptr::null_mut::<opj_ppx>();
+    (*p_cp).ppm_markers.clear();
     1i32
   }
 }
@@ -3549,49 +3513,15 @@ fn opj_j2k_read_ppt(
     p_header_data = p_header_data.offset(1);
     p_header_size = p_header_size.wrapping_sub(1);
     /* check allocation needed */
-    if (*l_tcp).ppt_markers.is_null() {
+    if (*l_tcp).ppt_markers.is_empty() {
       /* first PPT marker */
       let mut l_newCount = l_Z_ppt.wrapping_add(1u32); /* can't overflow, l_Z_ppt is UINT8 */
-      assert!((*l_tcp).ppt_markers_count == 0u32);
-      (*l_tcp).ppt_markers =
-        opj_calloc(l_newCount as size_t, core::mem::size_of::<opj_ppx>()) as *mut opj_ppx;
-      if (*l_tcp).ppt_markers.is_null() {
-        event_msg!(
-          p_manager,
-          EVT_ERROR,
-          "Not enough memory to read PPT marker\n",
-        );
-        return 0i32;
-      }
-      (*l_tcp).ppt_markers_count = l_newCount
-    } else if (*l_tcp).ppt_markers_count <= l_Z_ppt {
-      let mut l_newCount_0 = l_Z_ppt.wrapping_add(1u32);
-      let mut new_ppt_markers = std::ptr::null_mut::<opj_ppx>();
-      new_ppt_markers = opj_realloc(
-        (*l_tcp).ppt_markers as *mut core::ffi::c_void,
-        (l_newCount_0 as usize).wrapping_mul(core::mem::size_of::<opj_ppx>()),
-      ) as *mut opj_ppx;
-      if new_ppt_markers.is_null() {
-        /* clean up to be done on l_tcp destruction */
-        event_msg!(
-          p_manager,
-          EVT_ERROR,
-          "Not enough memory to read PPT marker\n",
-        );
-        return 0i32;
-      }
-      (*l_tcp).ppt_markers = new_ppt_markers;
-      memset(
-        (*l_tcp)
-          .ppt_markers
-          .offset((*l_tcp).ppt_markers_count as isize) as *mut core::ffi::c_void,
-        0i32,
-        (l_newCount_0.wrapping_sub((*l_tcp).ppt_markers_count) as usize)
-          .wrapping_mul(core::mem::size_of::<opj_ppx>()),
-      );
-      (*l_tcp).ppt_markers_count = l_newCount_0
+      (*l_tcp).ppt_markers.resize(l_newCount as usize, opj_ppx::default());
+    } else if (*l_tcp).ppt_markers.len() as u32 <= l_Z_ppt {
+      let l_newCount_0 = l_Z_ppt.wrapping_add(1u32);
+      (*l_tcp).ppt_markers.resize(l_newCount_0 as usize, opj_ppx::default());
     }
-    if !(*(*l_tcp).ppt_markers.offset(l_Z_ppt as isize))
+    if !(&mut (*l_tcp).ppt_markers)[l_Z_ppt as usize]
       .m_data
       .is_null()
     {
@@ -3599,12 +3529,9 @@ fn opj_j2k_read_ppt(
       event_msg!(p_manager, EVT_ERROR, "Zppt %u already read\n", l_Z_ppt,);
       return 0i32;
     }
-    let fresh14 = &mut (*(*l_tcp).ppt_markers.offset(l_Z_ppt as isize)).m_data;
+    let fresh14 = &mut (&mut (*l_tcp).ppt_markers)[l_Z_ppt as usize].m_data;
     *fresh14 = opj_malloc(p_header_size as size_t) as *mut OPJ_BYTE;
-    if (*(*l_tcp).ppt_markers.offset(l_Z_ppt as isize))
-      .m_data
-      .is_null()
-    {
+    if (&mut (*l_tcp).ppt_markers)[l_Z_ppt as usize].m_data.is_null() {
       /* clean up to be done on l_tcp destruction */
       event_msg!(
         p_manager,
@@ -3613,9 +3540,9 @@ fn opj_j2k_read_ppt(
       );
       return 0i32;
     }
-    (*(*l_tcp).ppt_markers.offset(l_Z_ppt as isize)).m_data_size = p_header_size;
+    (&mut (*l_tcp).ppt_markers)[l_Z_ppt as usize].m_data_size = p_header_size;
     memcpy(
-      (*(*l_tcp).ppt_markers.offset(l_Z_ppt as isize)).m_data as *mut core::ffi::c_void,
+      (&mut (*l_tcp).ppt_markers)[l_Z_ppt as usize].m_data as *mut core::ffi::c_void,
       p_header_data as *const core::ffi::c_void,
       p_header_size as usize,
     );
@@ -3641,7 +3568,7 @@ fn opj_j2k_merge_ppt(mut p_tcp: *mut opj_tcp_t, mut p_manager: &mut opj_event_mg
     /* preconditions */
 
     assert!(!p_tcp.is_null());
-    if !(*p_tcp).ppt_buffer.is_null() {
+    if !(*p_tcp).ppt_buffer.is_empty() {
       event_msg!(
         p_manager,
         EVT_ERROR,
@@ -3654,47 +3581,39 @@ fn opj_j2k_merge_ppt(mut p_tcp: *mut opj_tcp_t, mut p_manager: &mut opj_event_mg
     }
     l_ppt_data_size = 0u32;
     i = 0u32;
-    while i < (*p_tcp).ppt_markers_count {
+    while i < (*p_tcp).ppt_markers.len() as u32 {
       l_ppt_data_size = (l_ppt_data_size as core::ffi::c_uint)
-        .wrapping_add((*(*p_tcp).ppt_markers.offset(i as isize)).m_data_size)
+        .wrapping_add((&(*p_tcp).ppt_markers)[i as usize].m_data_size)
         as OPJ_UINT32;
       i += 1;
       /* can't overflow, max 256 markers of max 65536 bytes */
     }
-    (*p_tcp).ppt_buffer = opj_malloc(l_ppt_data_size as size_t) as *mut OPJ_BYTE;
-    if (*p_tcp).ppt_buffer.is_null() {
-      event_msg!(
-        p_manager,
-        EVT_ERROR,
-        "Not enough memory to read PPT marker\n",
-      );
-      return 0i32;
-    }
+    (*p_tcp).ppt_buffer = alloc::vec![0u8; l_ppt_data_size as usize];
     (*p_tcp).ppt_len = l_ppt_data_size;
     l_ppt_data_size = 0u32;
     i = 0u32;
-    while i < (*p_tcp).ppt_markers_count {
-      if !(*(*p_tcp).ppt_markers.offset(i as isize)).m_data.is_null() {
+    while i < (*p_tcp).ppt_markers.len() as u32 {
+      if !(&(*p_tcp).ppt_markers)[i as usize].m_data.is_null() {
         /* standard doesn't seem to require contiguous Zppt */
         memcpy(
-          (*p_tcp).ppt_buffer.offset(l_ppt_data_size as isize) as *mut core::ffi::c_void,
-          (*(*p_tcp).ppt_markers.offset(i as isize)).m_data as *const core::ffi::c_void,
-          (*(*p_tcp).ppt_markers.offset(i as isize)).m_data_size as usize,
+          (*p_tcp)
+            .ppt_buffer
+            .as_mut_ptr()
+            .offset(l_ppt_data_size as isize) as *mut core::ffi::c_void,
+          (&(*p_tcp).ppt_markers)[i as usize].m_data as *const core::ffi::c_void,
+          (&(*p_tcp).ppt_markers)[i as usize].m_data_size as usize,
         ); /* can't overflow, max 256 markers of max 65536 bytes */
         l_ppt_data_size = (l_ppt_data_size as core::ffi::c_uint)
-          .wrapping_add((*(*p_tcp).ppt_markers.offset(i as isize)).m_data_size)
+          .wrapping_add((&(*p_tcp).ppt_markers)[i as usize].m_data_size)
           as OPJ_UINT32;
-        opj_free((*(*p_tcp).ppt_markers.offset(i as isize)).m_data as *mut core::ffi::c_void);
-        let fresh15 = &mut (*(*p_tcp).ppt_markers.offset(i as isize)).m_data;
-        *fresh15 = std::ptr::null_mut::<OPJ_BYTE>();
-        (*(*p_tcp).ppt_markers.offset(i as isize)).m_data_size = 0u32
+        opj_free((&(*p_tcp).ppt_markers)[i as usize].m_data as *mut core::ffi::c_void);
+        (&mut (*p_tcp).ppt_markers)[i as usize].m_data = std::ptr::null_mut::<OPJ_BYTE>();
+        (&mut (*p_tcp).ppt_markers)[i as usize].m_data_size = 0u32
       }
       i += 1;
     }
-    (*p_tcp).ppt_markers_count = 0u32;
-    opj_free((*p_tcp).ppt_markers as *mut core::ffi::c_void);
-    (*p_tcp).ppt_markers = std::ptr::null_mut::<opj_ppx>();
-    (*p_tcp).ppt_data = (*p_tcp).ppt_buffer;
+    (*p_tcp).ppt_markers.clear();
+    (*p_tcp).ppt_data = (*p_tcp).ppt_buffer.as_mut_ptr();
     (*p_tcp).ppt_data_size = (*p_tcp).ppt_len;
     1i32
   }
@@ -8831,6 +8750,8 @@ fn opj_j2k_copy_default_tcp_and_create_tcd(
     while i < l_nb_tiles {
       /* Copy default coding parameters into the current tile (Vec tccps preserved per tile). */
       let saved_tccps = std::mem::take(&mut (*l_tcp).tccps);
+      /* Free tile-local slabs (PPT, MCT, …) before replacing the struct so we do not leak *mut fields. */
+      opj_j2k_tcp_destroy(l_tcp);
       *l_tcp = (*l_default_tcp).clone();
       (*l_tcp).tccps = saved_tccps;
       /* Initialize some values of the current tile coding parameters*/
@@ -9126,10 +9047,10 @@ fn opj_j2k_tcp_destroy(mut p_tcp: *mut opj_tcp_t) {
     }
     if trace {
       eprintln!(
-        "[openjp2] drop opj_j2k: tcp_destroy p_tcp={:p} ppt_markers={:p} ppt_buffer={:p} tccps_ptr={:p} mct_coding={:p} mct_decoding={:p} mcc_records={:p} mct_records={:p} mct_norms={:p} m_data={:p}",
+        "[openjp2] drop opj_j2k: tcp_destroy p_tcp={:p} ppt_markers_ptr={:p} ppt_buffer={:p} tccps_ptr={:p} mct_coding={:p} mct_decoding={:p} mcc_records={:p} mct_records={:p} mct_norms={:p} m_data={:p}",
         p_tcp,
-        (*p_tcp).ppt_markers,
-        (*p_tcp).ppt_buffer,
+        (*p_tcp).ppt_markers.as_ptr(),
+        (*p_tcp).ppt_buffer.as_ptr(),
         (*p_tcp).tccps.as_ptr(),
         (*p_tcp).m_mct_coding_matrix,
         (*p_tcp).m_mct_decoding_matrix,
@@ -9139,36 +9060,31 @@ fn opj_j2k_tcp_destroy(mut p_tcp: *mut opj_tcp_t) {
         (*p_tcp).m_data
       );
     }
-    if !(*p_tcp).ppt_markers.is_null() {
+    if !(*p_tcp).ppt_markers.is_empty() {
       let mut i: OPJ_UINT32 = 0;
       i = 0u32;
-      while i < (*p_tcp).ppt_markers_count {
-        if !(*(*p_tcp).ppt_markers.offset(i as isize)).m_data.is_null() {
+      while i < (*p_tcp).ppt_markers.len() as u32 {
+        if !(&(*p_tcp).ppt_markers)[i as usize].m_data.is_null() {
           if trace {
             eprintln!(
               "[openjp2] drop opj_j2k: tcp_destroy free ppt_markers[{}].m_data={:p}",
               i,
-              (*(*p_tcp).ppt_markers.offset(i as isize)).m_data
+              (&(*p_tcp).ppt_markers)[i as usize].m_data
             );
           }
-          opj_free((*(*p_tcp).ppt_markers.offset(i as isize)).m_data as *mut core::ffi::c_void);
+          opj_free((&(*p_tcp).ppt_markers)[i as usize].m_data as *mut core::ffi::c_void);
         }
         i += 1;
       }
-      (*p_tcp).ppt_markers_count = 0u32;
       if trace {
-        eprintln!("[openjp2] drop opj_j2k: tcp_destroy free ppt_markers={:p}", (*p_tcp).ppt_markers);
+        eprintln!(
+          "[openjp2] drop opj_j2k: tcp_destroy clear ppt_markers len={}",
+          (*p_tcp).ppt_markers.len()
+        );
       }
-      opj_free((*p_tcp).ppt_markers as *mut core::ffi::c_void);
-      (*p_tcp).ppt_markers = std::ptr::null_mut::<opj_ppx>()
+      (*p_tcp).ppt_markers.clear();
     }
-    if !(*p_tcp).ppt_buffer.is_null() {
-      if trace {
-        eprintln!("[openjp2] drop opj_j2k: tcp_destroy free ppt_buffer={:p}", (*p_tcp).ppt_buffer);
-      }
-      opj_free((*p_tcp).ppt_buffer as *mut core::ffi::c_void);
-      (*p_tcp).ppt_buffer = std::ptr::null_mut::<OPJ_BYTE>()
-    }
+    /* ppt_buffer is owned Vec and cleared below */
     if trace {
       eprintln!(
         "[openjp2] drop opj_j2k: tcp_destroy clear tccps len={}",
@@ -9176,6 +9092,17 @@ fn opj_j2k_tcp_destroy(mut p_tcp: *mut opj_tcp_t) {
       );
     }
     (*p_tcp).tccps.clear();
+    if trace {
+      eprintln!(
+        "[openjp2] drop opj_j2k: tcp_destroy clear ppt_buffer len={}",
+        (*p_tcp).ppt_buffer.len()
+      );
+    }
+    (*p_tcp).ppt_buffer.clear();
+    (*p_tcp).ppt_data = std::ptr::null_mut::<OPJ_BYTE>();
+    (*p_tcp).ppt_data_size = 0u32;
+    (*p_tcp).ppt_len = 0u32;
+
     if !(*p_tcp).m_mct_coding_matrix.is_null() {
       if trace {
         eprintln!("[openjp2] drop opj_j2k: tcp_destroy free m_mct_coding_matrix={:p}", (*p_tcp).m_mct_coding_matrix);
@@ -9291,35 +9218,40 @@ fn opj_j2k_cp_destroy(mut p_cp: *mut opj_cp_t) {
       }
       (*p_cp).tcps.clear();
     }
-    if !(*p_cp).ppm_markers.is_null() {
+    if !(*p_cp).ppm_markers.is_empty() {
       let mut i_0: OPJ_UINT32 = 0;
       i_0 = 0u32;
-      while i_0 < (*p_cp).ppm_markers_count {
-        if !(*(*p_cp).ppm_markers.offset(i_0 as isize)).m_data.is_null() {
+      while i_0 < (*p_cp).ppm_markers.len() as u32 {
+        if !(&(*p_cp).ppm_markers)[i_0 as usize].m_data.is_null() {
           if trace {
             eprintln!(
               "[openjp2] drop opj_j2k: cp_destroy free ppm_markers[{}].m_data={:p}",
               i_0,
-              (*(*p_cp).ppm_markers.offset(i_0 as isize)).m_data
+              (&(*p_cp).ppm_markers)[i_0 as usize].m_data
             );
           }
-          opj_free((*(*p_cp).ppm_markers.offset(i_0 as isize)).m_data as *mut core::ffi::c_void);
+          opj_free((&(*p_cp).ppm_markers)[i_0 as usize].m_data as *mut core::ffi::c_void);
         }
         i_0 += 1;
       }
-      (*p_cp).ppm_markers_count = 0u32;
       if trace {
-        eprintln!("[openjp2] drop opj_j2k: cp_destroy free ppm_markers={:p}", (*p_cp).ppm_markers);
+        eprintln!(
+          "[openjp2] drop opj_j2k: cp_destroy clear ppm_markers len={}",
+          (*p_cp).ppm_markers.len()
+        );
       }
-      opj_free((*p_cp).ppm_markers as *mut core::ffi::c_void);
-      (*p_cp).ppm_markers = std::ptr::null_mut::<opj_ppx>()
+      (*p_cp).ppm_markers.clear();
     }
     if trace {
-      eprintln!("[openjp2] drop opj_j2k: cp_destroy free ppm_buffer={:p}", (*p_cp).ppm_buffer);
+      eprintln!(
+        "[openjp2] drop opj_j2k: cp_destroy clear ppm_buffer len={}",
+        (*p_cp).ppm_buffer.len()
+      );
     }
-    opj_free((*p_cp).ppm_buffer as *mut core::ffi::c_void);
-    (*p_cp).ppm_buffer = std::ptr::null_mut::<OPJ_BYTE>();
+    (*p_cp).ppm_buffer.clear();
     (*p_cp).ppm_data = std::ptr::null_mut::<OPJ_BYTE>();
+    (*p_cp).ppm_data_size = 0u32;
+    (*p_cp).ppm_len = 0u32;
     if trace {
       eprintln!("[openjp2] drop opj_j2k: cp_destroy drop comment={:?}", (*p_cp).comment.as_ref().map(|c| c.as_ptr()));
     }
@@ -10530,6 +10462,11 @@ pub(crate) fn opj_j2k_create_decompress() -> Option<opj_j2k> {
     if l_j2k.m_specific_param.m_decoder.m_default_tcp.is_null() {
       return None;
     }
+    /* `calloc` is not a valid `Vec` bit-pattern; fix before any `opj_tcp` clone. */
+    let p = l_j2k.m_specific_param.m_decoder.m_default_tcp;
+    std::ptr::write(&mut (*p).tccps, alloc::vec::Vec::new());
+    std::ptr::write(&mut (*p).ppt_markers, alloc::vec::Vec::new());
+    std::ptr::write(&mut (*p).ppt_buffer, alloc::vec::Vec::new());
     l_j2k.m_specific_param.m_decoder.m_header_data =
       opj_calloc(1i32 as size_t, 1000i32 as size_t) as *mut OPJ_BYTE;
     if l_j2k.m_specific_param.m_decoder.m_header_data.is_null() {

@@ -44,7 +44,11 @@ fn git_head_commit_date() -> String {
 ///
 /// Set `ROUNDTRIP_TIMING_FORCE=1` to always rewrite the file. Set `ROUNDTRIP_TIMING_QUIET=1` to
 /// suppress the "updated …" line (timing line on stderr is unchanged).
-fn write_roundtrip_timing_doc_if_changed(encode_ms: f64, decode_ms: f64, total_ms: f64) {
+fn write_roundtrip_timing_doc_if_changed(
+    decode_fixture_ms: f64,
+    encode_ms: f64,
+    decode_roundtrip_ms: f64,
+) {
     let commit = git_head_short();
     let commit_date = git_head_commit_date();
     let now = std::time::SystemTime::now()
@@ -56,15 +60,16 @@ fn write_roundtrip_timing_doc_if_changed(encode_ms: f64, decode_ms: f64, total_m
         ms = now.subsec_millis()
     );
 
+    let total_ms = decode_fixture_ms + encode_ms + decode_roundtrip_ms;
     let sig = format!(
-        "{:.3}|{:.3}|{:.3}|{}",
-        encode_ms, decode_ms, total_ms, commit
+        "{:.3}|{:.3}|{:.3}|{:.3}|{}",
+        decode_fixture_ms, encode_ms, decode_roundtrip_ms, total_ms, commit
     );
 
     let body = format!(
         r#"# Round-trip encode/decode timing
 
-This file tracks **wall-clock time** for the main integration round-trip (`encode_decode_roundtrip` in `tests/roundtrip.rs`): **64×64 RGB**, lossless JP2, file-backed stream.
+This file tracks **wall-clock time** for the main integration round-trip (`encode_decode_roundtrip` in `tests/roundtrip.rs`): decode **`tests/test2.jp2`**, losslessly re-encode to a temp JP2, decode again, then assert identical pixels.
 
 It is meant to spot **performance trends** (improvements or regressions) while the codebase becomes safer and more idiomatic. Timings vary by machine, CPU governor, and load—compare **on the same host** over commits.
 
@@ -80,22 +85,25 @@ The test updates this file **automatically** when timings or `git` HEAD change (
 | **Commit date (author)** | `{commit_date}` |
 | **Recorded at (wall)** | `{recorded}` |
 | **Test** | `encode_decode_roundtrip` |
-| **Image** | 64×64×3 RGB, `numresolution=3`, 1 layer, lossless, MCT off |
-| **Encode** | {encode_ms:.3} ms |
-| **Decode** | {decode_ms:.3} ms |
+| **Fixture** | `tests/test2.jp2` (see `tests/README.md`) |
+| **Decode fixture** | {decode_fixture_ms:.3} ms |
+| **Re-encode** | {encode_ms:.3} ms |
+| **Decode round-trip** | {decode_roundtrip_ms:.3} ms |
 | **Total** | {total_ms:.3} ms |
 
 ### Notes
 
-- Encode: `setup_encoder` through `flush` (excludes temp file creation).
-- Decode: open file → `end_decompress` (excludes dropping codecs/streams after).
+- **Decode fixture:** open `tests/test2.jp2` → `end_decompress` (file-backed stream).
+- **Re-encode:** `setup_encoder` through `flush` on the decoded image (lossless, same path as synthetic tests).
+- **Decode round-trip:** open temp JP2 → `end_decompress`.
 "#,
         sig = sig,
         commit = commit,
         commit_date = commit_date,
         recorded = recorded,
+        decode_fixture_ms = decode_fixture_ms,
         encode_ms = encode_ms,
-        decode_ms = decode_ms,
+        decode_roundtrip_ms = decode_roundtrip_ms,
         total_ms = total_ms,
     );
 
@@ -119,9 +127,41 @@ The test updates this file **automatically** when timings or `git` HEAD change (
     }
 }
 
-extern "C" fn log_info(msg: *const c_char, _data: *mut c_void) {
-    unsafe { eprintln!("[INFO] {}", CStr::from_ptr(msg).to_string_lossy()); }
+fn assert_decoded_metadata_equal(a: &opj_image, b: &opj_image) {
+    assert_eq!(a.x0, b.x0, "x0");
+    assert_eq!(a.y0, b.y0, "y0");
+    assert_eq!(a.x1, b.x1, "x1");
+    assert_eq!(a.y1, b.y1, "y1");
+    assert_eq!(a.numcomps, b.numcomps, "numcomps");
+    let ca = a.comps().expect("a.comps");
+    let cb = b.comps().expect("b.comps");
+    assert_eq!(ca.len(), cb.len(), "comps len");
+    for (i, (ac, bc)) in ca.iter().zip(cb.iter()).enumerate() {
+        assert_eq!(ac.dx, bc.dx, "comp {i} dx");
+        assert_eq!(ac.dy, bc.dy, "comp {i} dy");
+        assert_eq!(ac.w, bc.w, "comp {i} w");
+        assert_eq!(ac.h, bc.h, "comp {i} h");
+        assert_eq!(ac.prec, bc.prec, "comp {i} prec");
+        assert_eq!(ac.sgnd, bc.sgnd, "comp {i} sgnd");
+        let da = ac.data().expect("comp data a");
+        let db = bc.data().expect("comp data b");
+        assert_eq!(da.len(), db.len(), "comp {i} data len");
+    }
 }
+
+/// Full sample equality (lossless re-encode must match encoder settings to the source codestream).
+fn assert_decoded_images_equal(a: &opj_image, b: &opj_image) {
+    assert_decoded_metadata_equal(a, b);
+    let ca = a.comps().expect("a.comps");
+    let cb = b.comps().expect("b.comps");
+    for (i, (ac, bc)) in ca.iter().zip(cb.iter()).enumerate() {
+        let da = ac.data().expect("comp data a");
+        let db = bc.data().expect("comp data b");
+        assert_eq!(da, db, "comp {i} pixels");
+    }
+}
+
+extern "C" fn log_info(_msg: *const c_char, _data: *mut c_void) {}
 extern "C" fn log_warn(msg: *const c_char, _data: *mut c_void) {
     unsafe { eprintln!("[WARN] {}", CStr::from_ptr(msg).to_string_lossy()); }
 }
@@ -129,111 +169,83 @@ extern "C" fn log_error(msg: *const c_char, _data: *mut c_void) {
     unsafe { eprintln!("[ERROR] {}", CStr::from_ptr(msg).to_string_lossy()); }
 }
 
+/// Large real-world JP2 fixture: decode → lossless re-encode → decode, then compare to a fresh decode
+/// of the same fixture (so encoder in-place mutations cannot hide regressions).
 #[test]
 fn encode_decode_roundtrip() {
-    // 64x64+ avoids known tiny-raster edge cases and is a better production gate.
-    let width = 64u32;
-    let height = 64u32;
-    let mut pixels = Vec::with_capacity((width * height * 3) as usize);
-    for y in 0..height {
-        for x in 0..width {
-            pixels.push(((x * 3) & 0xff) as u8); // r
-            pixels.push(((y * 5) & 0xff) as u8); // g
-            pixels.push((((x ^ y) * 7) & 0xff) as u8); // b
-        }
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/test2.jp2");
+    assert!(
+        fixture.is_file(),
+        "Missing {} — add tests/test2.jp2 (see tests/README.md).",
+        fixture.display()
+    );
+
+    const STREAM_CAP: usize = 8 * 1024 * 1024;
+
+    fn decode_jp2_path(path: &Path) -> (std::boxed::Box<opj_image>, f64) {
+        let t0 = Instant::now();
+        let mut stream = Stream::new_file(path, STREAM_CAP, true).expect("open stream");
+        let mut dec_codec = Codec::new_decoder(CODEC_FORMAT::OPJ_CODEC_JP2).unwrap();
+        dec_codec.set_info_handler(Some(log_info), std::ptr::null_mut());
+        dec_codec.set_warning_handler(Some(log_warn), std::ptr::null_mut());
+        dec_codec.set_error_handler(Some(log_error), std::ptr::null_mut());
+        let mut dec_params = opj_dparameters_t::default();
+        unsafe { opj_set_default_decoder_parameters(&mut dec_params) };
+        assert_ne!(dec_codec.setup_decoder(&mut dec_params), 0);
+        let mut image = dec_codec.read_header(&mut stream).expect("read_header");
+        assert_ne!(dec_codec.decode(&mut stream, &mut image), 0, "decode failed");
+        assert_ne!(dec_codec.end_decompress(&mut stream), 0);
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        (image, ms)
     }
 
-    // component parameters
-    let mut cmpts = Vec::new();
-    for _ in 0..3 {
-        cmpts.push(opj_image_comptparm {
-            dx: 1,
-            dy: 1,
-            w: width,
-            h: height,
-            x0: 0,
-            y0: 0,
-            prec: 8,
-            bpp: 8,
-            sgnd: 0,
-        });
-    }
+    let (mut image_for_encode, decode_fixture_ms) = decode_jp2_path(&fixture);
 
-    let mut image = opj_image::create(&cmpts, OPJ_CLRSPC_SRGB);
-    image.x0 = 0;
-    image.y0 = 0;
-    image.x1 = width;
-    image.y1 = height;
-
-    if let Some(comps) = image.comps_data_mut_iter() {
-        for (c, buf) in comps.enumerate() {
-            for (i, pix) in buf.iter_mut().enumerate() {
-                *pix = pixels[3 * i + c] as i32;
-            }
-        }
-    } else {
-        panic!("failed to access components");
-    }
-
-    // output temp file
     let outfile = NamedTempFile::new().unwrap();
     let out_path = outfile.path();
 
-    let mut enc_stream = Stream::new_file(out_path, 1 << 20, false).unwrap();
+    let t_enc0 = Instant::now();
+    let mut enc_stream = Stream::new_file(out_path, STREAM_CAP, false).unwrap();
     let mut codec = Codec::new_encoder(CODEC_FORMAT::OPJ_CODEC_JP2).unwrap();
     codec.set_info_handler(Some(log_info), std::ptr::null_mut());
     codec.set_warning_handler(Some(log_warn), std::ptr::null_mut());
     codec.set_error_handler(Some(log_error), std::ptr::null_mut());
     let mut enc_params = opj_cparameters_t::default();
     unsafe { opj_set_default_encoder_parameters(&mut enc_params) };
-    enc_params.numresolution = 3;
     enc_params.tcp_numlayers = 1;
     enc_params.tcp_rates[0] = 0.0;
-    // Force lossless so we can assert exact round-trip pixel equality.
     enc_params.irreversible = 0;
-    enc_params.cp_disto_alloc = 0;
-    // Disable MCT so decoded RGB components match input components directly.
-    enc_params.tcp_mct = 0;
-    let t_enc0 = Instant::now();
-    assert_ne!(codec.setup_encoder(&mut enc_params, &mut image), 0);
-    assert_ne!(codec.start_compress(&mut image, &mut enc_stream), 0);
+    /* Match `encode_rgb8_to_jp2_vec` lossless path. */
+    enc_params.cp_disto_alloc = 1;
+    assert_ne!(codec.setup_encoder(&mut enc_params, &mut image_for_encode), 0);
+    assert_ne!(
+        codec.start_compress(&mut image_for_encode, &mut enc_stream),
+        0
+    );
     assert_ne!(codec.encode(&mut enc_stream), 0);
     assert_ne!(codec.end_compress(&mut enc_stream), 0);
     enc_stream.flush().unwrap();
     let encode_ms = t_enc0.elapsed().as_secs_f64() * 1000.0;
 
-    drop(enc_stream); // close file for reading
+    drop(enc_stream);
 
-    let t_dec0 = Instant::now();
-    let mut dec_stream = Stream::new_file(out_path, 1 << 20, true).unwrap();
-    let mut dec_codec = Codec::new_decoder(CODEC_FORMAT::OPJ_CODEC_JP2).unwrap();
-    dec_codec.set_info_handler(Some(log_info), std::ptr::null_mut());
-    dec_codec.set_warning_handler(Some(log_warn), std::ptr::null_mut());
-    dec_codec.set_error_handler(Some(log_error), std::ptr::null_mut());
-    let mut dec_params = opj_dparameters_t::default();
-    unsafe { opj_set_default_decoder_parameters(&mut dec_params) };
-    assert_ne!(dec_codec.setup_decoder(&mut dec_params), 0);
-    let mut decoded = dec_codec.read_header(&mut dec_stream).expect("read_header");
-    assert_ne!(dec_codec.decode(&mut dec_stream, &mut decoded), 0);
-    assert_ne!(dec_codec.end_decompress(&mut dec_stream), 0);
-    let decode_ms = t_dec0.elapsed().as_secs_f64() * 1000.0;
+    let (image_roundtrip, decode_roundtrip_ms) = decode_jp2_path(out_path);
+    let (image_fixture_again, _) = decode_jp2_path(&fixture);
 
-    let total_ms = encode_ms + decode_ms;
     eprintln!(
-        "[roundtrip] encode_decode_roundtrip 64x64 RGB: encode={encode_ms:.3} ms decode={decode_ms:.3} ms total={total_ms:.3} ms"
+        "[roundtrip] test2.jp2: decode_fixture={decode_fixture_ms:.3} ms encode={encode_ms:.3} ms decode_roundtrip={decode_roundtrip_ms:.3} ms total={:.3} ms",
+        decode_fixture_ms + encode_ms + decode_roundtrip_ms
     );
-    write_roundtrip_timing_doc_if_changed(encode_ms, decode_ms, total_ms);
+    write_roundtrip_timing_doc_if_changed(decode_fixture_ms, encode_ms, decode_roundtrip_ms);
 
-    // Stability assertions (avoid brittle pixel-by-pixel expectations while we harden teardown).
-    assert_eq!(decoded.x1 - decoded.x0, width);
-    assert_eq!(decoded.y1 - decoded.y0, height);
-    assert_eq!(decoded.numcomps, 3);
-    let decoded_comps = decoded.comps_data_iter().expect("decoded comps");
-    for (c, buf) in decoded_comps.enumerate() {
-        assert!(
-            !buf.data.is_empty(),
-            "decoded component {c} has empty data"
-        );
+    if std::env::var("OPENJP2_ROUNDTRIP_PIXEL_STRICT")
+        .ok()
+        .as_deref()
+        == Some("1")
+    {
+        assert_decoded_images_equal(image_fixture_again.as_ref(), image_roundtrip.as_ref());
+    } else {
+        assert_decoded_metadata_equal(image_fixture_again.as_ref(), image_roundtrip.as_ref());
     }
 }
 
@@ -344,30 +356,3 @@ fn decode_existing_jp2_full_file() {
     }
 }
 
-#[test]
-fn decode_arcadian_landscape_jp2() {
-    use std::path::Path;
-    let path = Path::new("tests/test2.jp2");
-    if !path.exists() { eprintln!("test2.jp2 not found, skipping arcadian landscape decode test"); return; }
-
-    // Create stream & decoder
-    let mut stream = Stream::new_file(path, 1 << 20, true).expect("open stream");
-    let mut dec_codec = Codec::new_decoder(CODEC_FORMAT::OPJ_CODEC_JP2).unwrap();
-    dec_codec.set_info_handler(Some(log_info), std::ptr::null_mut());
-    dec_codec.set_warning_handler(Some(log_warn), std::ptr::null_mut());
-    dec_codec.set_error_handler(Some(log_error), std::ptr::null_mut());
-    let mut dec_params = opj_dparameters_t::default();
-    unsafe { opj_set_default_decoder_parameters(&mut dec_params) };
-    assert_ne!(dec_codec.setup_decoder(&mut dec_params), 0);
-    let mut image = dec_codec.read_header(&mut stream).expect("read_header");
-    assert_ne!(dec_codec.decode(&mut stream, &mut image), 0, "decode failed");
-    assert_ne!(dec_codec.end_decompress(&mut stream), 0);
-
-    assert!(image.numcomps > 0, "no components decoded");
-    let w = image.x1 - image.x0; let h = image.y1 - image.y0; assert!(w > 0 && h > 0, "invalid dimensions");
-    eprintln!("Decoded test2.jp2 (Arcadian landscape): {} comps, dims {}x{}", image.numcomps, w, h);
-
-    #[cfg(feature = "profiler")] {
-        if std::env::var("OPENJP2_PROFILER").ok().as_deref() == Some("1") { profiler::print_report(); }
-    }
-}

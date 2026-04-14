@@ -2,6 +2,8 @@
 
 # Test outputs / artifacts
 *.jp2
+# Track the large integration fixture (see tests/README.md)
+!tests/test2.jp2
 *.j2k
 *.jpt
 *.j2c

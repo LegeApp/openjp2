@@ -23,6 +23,15 @@ These invariants prevent heap corruption and double-free bugs when mixing Rust a
 
 `opj_tcp.tccps` is **`Vec<opj_tccp>`** (one element per image component). Decoder/encoder paths allocate with `opj_tccp::default()` / `collect()` instead of `opj_calloc(numcomps, sizeof(opj_tccp))`. `opj_j2k_tcp_destroy` clears the vector (`tccps.clear()`); no `opj_free(tccps)` slab. Indexing through raw `*mut opj_tcp_t` uses **`(&(*tcp).tccps)[i]`** (read) or **`(&mut (*tcp).tccps)[i]`** (mut) / **`tccps.as_mut_ptr()`** when stepping like the old pointer chain.
 
+### In-tree migration: PPM/PPT marker tables and merged buffers
+
+- **`opj_tcp.ppt_markers`**: now **`Vec<opj_ppx>`** (previously `*mut opj_ppx` + count). `m_data` pointers are still `opj_malloc` until merged or cleared.
+- **`opj_tcp.ppt_buffer`**: now **`Vec<u8>`** (owned). `ppt_data` is a raw pointer **into** that vec when present.
+- **`opj_cp.ppm_markers`**: now **`Vec<opj_ppx>`** (previously `*mut opj_ppx` + count). `m_data` pointers are still `opj_malloc` until merged or cleared.
+- **`opj_cp.ppm_buffer`**: now **`Vec<u8>`** (owned). `ppm_data` is a raw pointer **into** that vec when present.
+
+Important: a `Vec` **cannot** be created with `calloc` / zeroed memory. If a struct containing `Vec` is still allocated by C-style APIs (`opj_calloc`), it must be immediately repaired with `ptr::write(&mut field, Vec::new())` before any use.
+
 ## Anti-patterns
 
 - **Rust allocator → C free**: e.g. `CString::into_raw` then `opj_free` on the pointer — **UB / heap corruption**.

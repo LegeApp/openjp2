@@ -11,6 +11,11 @@ path = "src/lib.rs"
 name = "jp2_encoder"
 path = "src/tester_main.rs"
 
+[[example]]
+name = "write_test2_jp2"
+path = "examples/write_test2_jp2.rs"
+required-features = ["file-io"]
+
 [features]
 default = ["std", "file-io"]
 std = []

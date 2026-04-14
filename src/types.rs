@@ -495,10 +495,11 @@ pub(crate) struct opj_tcp {
   pub rates: [OPJ_FLOAT32; 100],
   pub numpocs: OPJ_UINT32,
   pub pocs: [opj_poc_t; 32],
-  pub ppt_markers_count: OPJ_UINT32,
-  pub ppt_markers: *mut opj_ppx,
+  /// Packed packet tile-part headers (`Zppt` slices); `m_data` pointers are `opj_malloc` until merged or cleared in `opj_j2k_tcp_destroy`.
+  pub ppt_markers: alloc::vec::Vec<opj_ppx>,
   pub ppt_data: *mut OPJ_BYTE,
-  pub ppt_buffer: *mut OPJ_BYTE,
+  /// Packed packet headers merged buffer (owned). `ppt_data` points inside this when non-empty.
+  pub ppt_buffer: alloc::vec::Vec<OPJ_BYTE>,
   pub ppt_data_size: OPJ_UINT32,
   pub ppt_len: OPJ_UINT32,
   pub distoratio: [OPJ_FLOAT32; 100],
@@ -534,10 +535,9 @@ impl Default for opj_tcp {
       rates: [0.; 100],
       numpocs: 0,
       pocs: [opj_poc::default(); 32],
-      ppt_markers_count: 0,
-      ppt_markers: std::ptr::null_mut(),
+      ppt_markers: alloc::vec::Vec::new(),
       ppt_data: std::ptr::null_mut(),
-      ppt_buffer: std::ptr::null_mut(),
+      ppt_buffer: alloc::vec::Vec::new(),
       ppt_data_size: 0,
       ppt_len: 0,
       distoratio: [0.; 100],
@@ -626,6 +626,15 @@ pub(crate) struct opj_ppx_struct {
 }
 pub(crate) type opj_ppx = opj_ppx_struct;
 
+impl Default for opj_ppx {
+  fn default() -> Self {
+    Self {
+      m_data: std::ptr::null_mut(),
+      m_data_size: 0,
+    }
+  }
+}
+
 #[derive(Clone)]
 pub(crate) struct opj_cp {
   pub rsiz: OPJ_UINT16,
@@ -637,13 +646,15 @@ pub(crate) struct opj_cp {
   pub comment: Option<alloc::ffi::CString>,
   pub tw: OPJ_UINT32,
   pub th: OPJ_UINT32,
-  pub ppm_markers_count: OPJ_UINT32,
-  pub ppm_markers: *mut opj_ppx,
+  /// Packed packet main-header headers (`Zppm` slices); `m_data` pointers are `opj_malloc`
+  /// until merged or cleared in `opj_j2k_cp_destroy`.
+  pub ppm_markers: alloc::vec::Vec<opj_ppx>,
   pub ppm_data: *mut OPJ_BYTE,
   pub ppm_len: OPJ_UINT32,
   pub ppm_data_read: OPJ_UINT32,
   pub ppm_data_current: *mut OPJ_BYTE,
-  pub ppm_buffer: *mut OPJ_BYTE,
+  /// Packed packet headers merged buffer (owned). `ppm_data` points inside this when non-empty.
+  pub ppm_buffer: alloc::vec::Vec<OPJ_BYTE>,
   pub ppm_data_first: *mut OPJ_BYTE,
   pub ppm_data_size: OPJ_UINT32,
   pub ppm_store: OPJ_INT32,
@@ -668,13 +679,12 @@ impl Default for opj_cp {
       comment: None,
       tw: 0,
       th: 0,
-      ppm_markers_count: 0,
-      ppm_markers: std::ptr::null_mut(),
+      ppm_markers: alloc::vec::Vec::new(),
       ppm_data: std::ptr::null_mut(),
       ppm_len: 0,
       ppm_data_read: 0,
       ppm_data_current: std::ptr::null_mut(),
-      ppm_buffer: std::ptr::null_mut(),
+      ppm_buffer: alloc::vec::Vec::new(),
       ppm_data_first: std::ptr::null_mut(),
       ppm_data_size: 0,
       ppm_store: 0,

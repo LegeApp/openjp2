@@ -241,7 +241,10 @@ impl dwt_local {
             
             // Process 4 elements at once with LUT optimization
             for j in 0..4 {
-              let val = (*d_ptr.offset((2 * j - 2) as isize) + *d_ptr.offset((2 * j) as isize) + 2) >> 2;
+              let val = (*d_ptr.offset((2 * j - 2) as isize))
+                .wrapping_add(*d_ptr.offset((2 * j) as isize))
+                .wrapping_add(2)
+                >> 2;
               let p = s_ptr.offset((2 * j) as isize);
               *p = (*p).wrapping_sub(val);
             }
@@ -264,7 +267,9 @@ impl dwt_local {
             
             // Process 4 elements at once with LUT optimization
             for j in 0..4 {
-              let val = (*s_ptr.offset((2 * j) as isize) + *s_ptr.offset((2 * j + 2) as isize)) >> 1;
+              let val = (*s_ptr.offset((2 * j) as isize))
+                .wrapping_add(*s_ptr.offset((2 * j + 2) as isize))
+                >> 1;
               let p = d_ptr.offset((2 * j) as isize);
               *p = (*p).wrapping_add(val);
             }
