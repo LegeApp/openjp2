@@ -1,4 +1,15 @@
-use super::*;
+use super::{memcpy, Stream};
+use crate::event::opj_event_mgr;
+use crate::foundation::consts::event::EVT_ERROR;
+use crate::image::opj_image;
+use crate::openjpeg::*;
+use crate::tcd::opj_tcd_init;
+use crate::types::{
+    opj_j2k, opj_mct_data_t, opj_simple_mcc_decorrelation_data_t, opj_tcp_t, OwnedCodestreamIndex,
+};
+
+#[cfg(feature = "file-io")]
+use ::libc::FILE;
 
 /* *
  * Builds the tcd decoder to use to decode tile.
