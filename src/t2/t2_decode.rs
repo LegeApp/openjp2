@@ -1,15 +1,13 @@
 use super::packet_len::*;
 use super::t2_types::*;
-use crate::bio::*;
+use crate::coders::bio::BioReader;
 use crate::event::*;
-use crate::math::*;
+use crate::foundation::math::*;
 use crate::openjpeg::*;
 use crate::pi::PacketCoord;
 use crate::pi::PiIterators;
 use crate::tcd::*;
-use crate::tgt::*;
-
-use alloc::vec::Vec;
+use crate::coders::tgt::*;
 
 extern "C" {
     fn memset(_: *mut core::ffi::c_void, _: core::ffi::c_int, _: usize) -> *mut core::ffi::c_void;
@@ -303,7 +301,6 @@ fn opj_t2_read_packet_header(
         let mut l_modified_length_ptr = std::ptr::null_mut::<OPJ_UINT32>();
         let mut l_current_data = p_src_data;
         let mut l_cp = (*p_t2).cp;
-        let mut l_bio_storage = opj_bio_t::default();
         let mut l_band = std::ptr::null_mut::<opj_tcd_band_t>();
         let mut l_cblk = std::ptr::null_mut::<opj_tcd_cblk_dec_t>();
         let mut l_res: *mut opj_tcd_resolution_t =
@@ -313,6 +310,8 @@ fn opj_t2_read_packet_header(
         let mut l_header_data = std::ptr::null_mut::<OPJ_BYTE>();
         let mut l_header_data_start = std::ptr::null_mut::<*mut OPJ_BYTE>();
         let mut l_present: OPJ_UINT32 = 0;
+        let mut l_bio_storage: BioReader<'_>;
+        // Will be initialized after l_header_data is set
         if coord.layno == 0u32 {
             l_band = (*l_res).bands.as_mut_ptr();
             bandno = 0 as OPJ_UINT32;
@@ -379,13 +378,13 @@ fn opj_t2_read_packet_header(
             l_modified_length_ptr = &mut l_remaining_length
         }
 
-        l_bio_storage.init_dec(l_header_data, *l_modified_length_ptr);
+        l_bio_storage = BioReader::from_raw_parts(l_header_data, *l_modified_length_ptr);
 
         l_present = l_bio_storage.read(1);
         log::debug!("present={}", l_present);
         if l_present == 0 {
             l_bio_storage.inalign();
-            l_header_data = l_header_data.offset(l_bio_storage.numbytes());
+            l_header_data = l_header_data.offset(l_bio_storage.bytes_consumed() as isize);
             /* EPH markers */
             if (*p_tcp).csty & 0x4u32 != 0 {
                 if (*l_modified_length_ptr)
@@ -615,7 +614,7 @@ fn opj_t2_read_packet_header(
         if !l_bio_storage.inalign() {
             return 0i32;
         }
-        l_header_data = l_header_data.offset(l_bio_storage.numbytes());
+        l_header_data = l_header_data.offset(l_bio_storage.bytes_consumed() as isize);
         /* EPH markers */
         if (*p_tcp).csty & 0x4u32 != 0 {
             if (*l_modified_length_ptr)
@@ -743,33 +742,26 @@ fn opj_t2_read_packet_data(
                                 }
                             } else {
                                 if (*l_cblk).numchunks == (*l_cblk).numchunksalloc {
-                                    let new_cap = (*l_cblk)
+                                    let l_numchunksalloc = (*l_cblk)
                                         .numchunksalloc
                                         .wrapping_mul(2u32)
-                                        .wrapping_add(1u32) as usize;
-                                    let mut v = if (*l_cblk).chunks.is_null() {
-                                        (0..new_cap)
-                                            .map(|_| {
-                                                core::mem::zeroed::<opj_tcd_seg_data_chunk_t>()
-                                            })
-                                            .collect::<Vec<_>>()
-                                    } else {
-                                        let old_cap = (*l_cblk).numchunksalloc as usize;
-                                        let mut v = Vec::from_raw_parts(
-                                            (*l_cblk).chunks,
-                                            old_cap,
-                                            old_cap,
+                                        .wrapping_add(1u32);
+                                    let l_chunks = crate::malloc::opj_realloc(
+                                        (*l_cblk).chunks as *mut core::ffi::c_void,
+                                        (l_numchunksalloc as usize).wrapping_mul(
+                                            core::mem::size_of::<opj_tcd_seg_data_chunk_t>(),
+                                        ),
+                                    ) as *mut opj_tcd_seg_data_chunk_t;
+                                    if l_chunks.is_null() {
+                                        event_msg!(
+                                            p_manager,
+                                            EVT_ERROR,
+                                            "cannot allocate opj_tcd_seg_data_chunk_t* array",
                                         );
-                                        v.resize(new_cap, core::mem::zeroed());
-                                        v
-                                    };
-                                    v.shrink_to_fit();
-                                    let n = v.len();
-                                    debug_assert_eq!(n, v.capacity());
-                                    let ptr = v.as_mut_ptr();
-                                    core::mem::forget(v);
-                                    (*l_cblk).chunks = ptr;
-                                    (*l_cblk).numchunksalloc = n as u32;
+                                        return 0i32;
+                                    }
+                                    (*l_cblk).chunks = l_chunks;
+                                    (*l_cblk).numchunksalloc = l_numchunksalloc;
                                 }
                                 let fresh0 =
                                     &mut (*(*l_cblk).chunks.offset((*l_cblk).numchunks as isize))
@@ -932,25 +924,21 @@ fn opj_t2_init_seg(
         let mut seg = std::ptr::null_mut::<opj_tcd_seg_t>();
         let mut l_nb_segs = index.wrapping_add(1u32);
         if l_nb_segs > (*cblk).m_current_max_segs {
-            let new_max = (*cblk).m_current_max_segs.wrapping_add(10u32);
-            let new_cap = new_max as usize;
-            let old_cap = (*cblk).m_current_max_segs as usize;
-            let mut v = if (*cblk).segs.is_null() || old_cap == 0 {
-                (0..new_cap)
-                    .map(|_| core::mem::zeroed::<opj_tcd_seg_t>())
-                    .collect::<Vec<_>>()
-            } else {
-                let mut v = Vec::from_raw_parts((*cblk).segs, old_cap, old_cap);
-                v.resize(new_cap, core::mem::zeroed());
-                v
-            };
-            v.shrink_to_fit();
-            let n = v.len();
-            debug_assert_eq!(n, v.capacity());
-            let ptr = v.as_mut_ptr();
-            core::mem::forget(v);
-            (*cblk).segs = ptr;
-            (*cblk).m_current_max_segs = n as u32;
+            let l_m_current_max_segs = (*cblk).m_current_max_segs.wrapping_add(10u32);
+            let new_segs = crate::malloc::opj_realloc(
+                (*cblk).segs as *mut core::ffi::c_void,
+                (l_m_current_max_segs as usize).wrapping_mul(core::mem::size_of::<opj_tcd_seg_t>()),
+            ) as *mut opj_tcd_seg_t;
+            if new_segs.is_null() {
+                return 0i32;
+            }
+            (*cblk).segs = new_segs;
+            memset(
+                new_segs.offset((*cblk).m_current_max_segs as isize) as *mut core::ffi::c_void,
+                0i32,
+                10 * core::mem::size_of::<opj_tcd_seg_t>(),
+            );
+            (*cblk).m_current_max_segs = l_m_current_max_segs;
         }
         seg = &mut *(*cblk).segs.offset(index as isize) as *mut opj_tcd_seg_t;
         opj_tcd_reinit_segment(seg);

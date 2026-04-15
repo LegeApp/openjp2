@@ -1,8 +1,8 @@
-use crate::bio::*;
+use crate::coders::bio::{BioReader, BioWriter};
 use crate::openjpeg::*;
 
 /// Write a comma code (unary: n ones followed by a zero).
-pub(crate) fn opj_t2_putcommacode(bio: &mut opj_bio, n: OPJ_INT32) {
+pub(crate) fn opj_t2_putcommacode(bio: &mut BioWriter<'_>, n: OPJ_INT32) {
     for _ in 0..n {
         bio.putbit(1);
     }
@@ -10,7 +10,7 @@ pub(crate) fn opj_t2_putcommacode(bio: &mut opj_bio, n: OPJ_INT32) {
 }
 
 /// Read a comma code (count ones until a zero bit).
-pub(crate) fn opj_t2_getcommacode(bio: &mut opj_bio) -> OPJ_UINT32 {
+pub(crate) fn opj_t2_getcommacode(bio: &mut BioReader<'_>) -> OPJ_UINT32 {
     let mut n = 0u32;
     while bio.read(1) != 0 {
         n += 1;
@@ -19,7 +19,7 @@ pub(crate) fn opj_t2_getcommacode(bio: &mut opj_bio) -> OPJ_UINT32 {
 }
 
 /// Variable-length code for signalling delta Zil (truncation point).
-pub(crate) fn opj_t2_putnumpasses(bio: &mut opj_bio, n: OPJ_UINT32) {
+pub(crate) fn opj_t2_putnumpasses(bio: &mut BioWriter<'_>, n: OPJ_UINT32) {
     if n == 1 {
         bio.putbit(0);
     } else if n == 2 {
@@ -34,7 +34,7 @@ pub(crate) fn opj_t2_putnumpasses(bio: &mut opj_bio, n: OPJ_UINT32) {
 }
 
 /// Read the variable-length num-passes code.
-pub(crate) fn opj_t2_getnumpasses(bio: &mut opj_bio) -> OPJ_UINT32 {
+pub(crate) fn opj_t2_getnumpasses(bio: &mut BioReader<'_>) -> OPJ_UINT32 {
     if bio.read(1) == 0 {
         return 1;
     }

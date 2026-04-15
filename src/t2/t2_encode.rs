@@ -1,15 +1,12 @@
 use super::packet_len::*;
 use super::t2_types::*;
-use crate::bio::*;
+use crate::coders::bio::BioWriter;
 use crate::event::*;
-use crate::math::*;
+use crate::foundation::math::*;
 use crate::openjpeg::*;
-use crate::pi::{
-    opj_get_encoding_packet_count, PacketCoord, PiIterators, FINAL_PASS, J2K_T2_MODE,
-    THRESH_CALC,
-};
+use crate::pi::{PacketCoord, PiIterators, FINAL_PASS, J2K_T2_MODE, THRESH_CALC, opj_get_encoding_packet_count};
 use crate::tcd::*;
-use crate::tgt::*;
+use crate::coders::tgt::*;
 
 extern "C" {
     fn memcpy(
@@ -204,7 +201,8 @@ fn opj_t2_encode_packet(
             &mut *(*tile).comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
         let mut res: *mut opj_tcd_resolution_t =
             &mut *(*tilec).resolutions.offset(resno as isize) as *mut opj_tcd_resolution_t;
-        let mut bio_storage = opj_bio_t::default();
+        let header_slice = core::slice::from_raw_parts_mut(c as *mut u8, length as usize);
+        let mut bio_storage = BioWriter::new(header_slice);
         let mut packet_empty = 0i32;
         /* <SOP 0xff91> */
         if (*tcp).csty & 0x2u32 != 0 {
@@ -268,7 +266,7 @@ fn opj_t2_encode_packet(
                 band = band.offset(1)
             }
         }
-        bio_storage.init_enc(c, length);
+        // BioWriter is already initialized with new() above
         bio_storage.putbit(if packet_empty != 0 { 0 } else { 1 });
 
         /* Writing Packet header */
@@ -397,7 +395,7 @@ fn opj_t2_encode_packet(
         if !bio_storage.flush() {
             return 0i32;
         }
-        l_nb_bytes = bio_storage.numbytes() as OPJ_UINT32;
+        l_nb_bytes = bio_storage.bytes_written() as OPJ_UINT32;
         c = c.offset(l_nb_bytes as isize);
         length = (length as core::ffi::c_uint).wrapping_sub(l_nb_bytes) as OPJ_UINT32;
         /* <EPH 0xff92> */

@@ -6,7 +6,7 @@ mod t2_types;
 // Re-export public API used by callers (tcd/decode.rs, tcd/encode.rs, tcd/rate_alloc.rs)
 pub(crate) use t2_decode::opj_t2_decode_packets;
 pub(crate) use t2_encode::opj_t2_encode_packets;
-pub(crate) use t2_types::{opj_t2, opj_t2_t, T2Codec};
+pub(crate) use t2_types::opj_t2_t;
 
 // Re-export PI constants so submodules can use `super::FINAL_PASS` etc.
 pub(crate) use crate::pi::{FINAL_PASS, J2K_T2_MODE, THRESH_CALC};
