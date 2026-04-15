@@ -1,4 +1,4 @@
-use crate::coders::bio::*;
+use crate::coders::bio::{BioReader, BioWriter};
 use crate::event::*;
 use crate::openjpeg::*;
 
@@ -314,7 +314,7 @@ pub(crate) fn opj_tgt_setvalue(tree: *mut opj_tgt_tree_t, leafno: OPJ_UINT32, va
 }
 
 pub(crate) fn opj_tgt_encode(
-    bio: *mut opj_bio_t,
+    bio: &mut BioWriter<'_>,
     tree: *mut opj_tgt_tree_t,
     leafno: OPJ_UINT32,
     threshold: OPJ_INT32,
@@ -340,12 +340,12 @@ pub(crate) fn opj_tgt_encode(
             while low < threshold {
                 if low >= (*node).value {
                     if (*node).known == 0 {
-                        opj_bio_putbit(bio, 1);
+                        bio.putbit(1);
                         (*node).known = 1 as OPJ_UINT32
                     }
                     break;
                 } else {
-                    opj_bio_putbit(bio, 0);
+                    bio.putbit(0);
                     low += 1
                 }
             }
@@ -360,7 +360,7 @@ pub(crate) fn opj_tgt_encode(
 }
 
 pub(crate) fn opj_tgt_decode(
-    bio: *mut opj_bio_t,
+    bio: &mut BioReader<'_>,
     tree: *mut opj_tgt_tree_t,
     leafno: OPJ_UINT32,
     threshold: OPJ_INT32,
@@ -384,7 +384,7 @@ pub(crate) fn opj_tgt_decode(
                 low = (*node).low
             }
             while low < threshold && low < (*node).value {
-                if opj_bio_read(bio, 1 as OPJ_UINT32) != 0 {
+                if bio.read(1) != 0 {
                     (*node).value = low
                 } else {
                     low += 1
