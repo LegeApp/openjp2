@@ -11,9 +11,6 @@ use super::stream::*;
 use super::tcd::*;
 pub(crate) use super::types::*;
 
-#[cfg(feature = "file-io")]
-use ::libc::FILE;
-
 mod j2k_types;
 pub(crate) use j2k_types::*;
 
