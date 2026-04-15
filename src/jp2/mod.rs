@@ -1,3 +1,4 @@
+#[allow(unused_imports)] // re-exported to submodules via `use super::*`
 use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use std::collections::BTreeSet;
 use std::io::{Read, Write};

@@ -1,4 +1,180 @@
 use super::*;
+use byteorder::{BigEndian, ReadBytesExt};
+use std::io::Write;
+
+#[derive(Debug)]
+enum ColrPayload {
+    EnumCs {
+        enumcs: u32,
+        cielab_profile: Option<Vec<u8>>,
+    },
+    IccProfile(Vec<u8>),
+    Unsupported,
+}
+
+#[derive(Debug)]
+struct ColrBox {
+    meth: u32,
+    precedence: u32,
+    approx: u32,
+    payload: ColrPayload,
+}
+
+fn parse_colr(mut buf: &[u8]) -> Jp2Result<ColrBox> {
+    let total_size = buf.len();
+    if buf.len() < 3 {
+        return Err(Jp2Error::InvalidBox("Bad COLR header box (bad size)"));
+    }
+    let meth = buf.read_u8().map_err(|_| Jp2Error::Truncated("COLR meth"))? as u32;
+    let precedence = buf.read_u8().map_err(|_| Jp2Error::Truncated("COLR precedence"))? as u32;
+    let approx = buf.read_u8().map_err(|_| Jp2Error::Truncated("COLR approx"))? as u32;
+
+    let payload = if meth == 1 {
+        if buf.len() < 4 {
+            return Err(Jp2Error::InvalidField(format!(
+                "Bad COLR header box (bad size: {})",
+                total_size
+            )));
+        }
+        let enumcs = buf
+            .read_u32::<BigEndian>()
+            .map_err(|_| Jp2Error::Truncated("COLR enumCS"))?;
+
+        let cielab_profile = if enumcs == 14 {
+            let mut rl = 0u32;
+            let mut ol = 0u32;
+            let mut ra = 0u32;
+            let mut oa = 0u32;
+            let mut rb = 0u32;
+            let mut ob = 0u32;
+            let mut il = 0x443530u32;
+            let mut icc_profile = Vec::with_capacity(9 * core::mem::size_of::<OPJ_UINT32>());
+            icc_profile.write_all(&14u32.to_ne_bytes()).unwrap();
+            if buf.len() == 28 {
+                rl = buf
+                    .read_u32::<BigEndian>()
+                    .map_err(|_| Jp2Error::Truncated("CIELab rl"))?;
+                ol = buf
+                    .read_u32::<BigEndian>()
+                    .map_err(|_| Jp2Error::Truncated("CIELab ol"))?;
+                ra = buf
+                    .read_u32::<BigEndian>()
+                    .map_err(|_| Jp2Error::Truncated("CIELab ra"))?;
+                oa = buf
+                    .read_u32::<BigEndian>()
+                    .map_err(|_| Jp2Error::Truncated("CIELab oa"))?;
+                rb = buf
+                    .read_u32::<BigEndian>()
+                    .map_err(|_| Jp2Error::Truncated("CIELab rb"))?;
+                ob = buf
+                    .read_u32::<BigEndian>()
+                    .map_err(|_| Jp2Error::Truncated("CIELab ob"))?;
+                il = buf
+                    .read_u32::<BigEndian>()
+                    .map_err(|_| Jp2Error::Truncated("CIELab il"))?;
+                icc_profile.write_all(&0u32.to_ne_bytes()).unwrap();
+            } else if !buf.is_empty() {
+                icc_profile.write_all(&0x44454600u32.to_ne_bytes()).unwrap();
+            }
+            icc_profile.write_all(&rl.to_ne_bytes()).unwrap();
+            icc_profile.write_all(&ol.to_ne_bytes()).unwrap();
+            icc_profile.write_all(&ra.to_ne_bytes()).unwrap();
+            icc_profile.write_all(&oa.to_ne_bytes()).unwrap();
+            icc_profile.write_all(&rb.to_ne_bytes()).unwrap();
+            icc_profile.write_all(&ob.to_ne_bytes()).unwrap();
+            icc_profile.write_all(&il.to_ne_bytes()).unwrap();
+            Some(icc_profile)
+        } else {
+            None
+        };
+        ColrPayload::EnumCs {
+            enumcs,
+            cielab_profile,
+        }
+    } else if meth == 2 {
+        ColrPayload::IccProfile(Vec::from(buf))
+    } else {
+        ColrPayload::Unsupported
+    };
+
+    Ok(ColrBox {
+        meth,
+        precedence,
+        approx,
+        payload,
+    })
+}
+
+fn apply_colr(jp2: &mut opj_jp2, colr: ColrBox) {
+    jp2.meth = colr.meth;
+    jp2.precedence = colr.precedence;
+    jp2.approx = colr.approx;
+    match colr.payload {
+        ColrPayload::EnumCs {
+            enumcs,
+            cielab_profile,
+        } => {
+            jp2.enumcs = enumcs;
+            if let Some(profile) = cielab_profile {
+                jp2.color.set_cielab_profile(profile);
+            }
+            jp2.color.jp2_has_colr = 1 as OPJ_BYTE;
+        }
+        ColrPayload::IccProfile(icc) => {
+            jp2.color.set_icc_profile(icc);
+            jp2.color.jp2_has_colr = 1 as OPJ_BYTE;
+        }
+        ColrPayload::Unsupported => {}
+    }
+}
+
+pub(super) fn opj_jp2_read_colr(
+    jp2: &mut opj_jp2,
+    buf: &[u8],
+    p_manager: &mut opj_event_mgr,
+) -> OPJ_BOOL {
+    let total_size = buf.len() as u32;
+    if jp2.color.jp2_has_colr != 0 {
+        event_msg!(p_manager, EVT_INFO,
+                      "A conforming JP2 reader shall ignore all Colour Specification boxes after the first, so we ignore this one.\n");
+        return 1;
+    }
+    let colr = match parse_colr(buf) {
+        Ok(v) => v,
+        Err(e) => {
+            let msg = e.to_string();
+            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
+            return 0;
+        }
+    };
+    // Emit warnings for non-fatal size issues
+    if let ColrPayload::EnumCs { enumcs, .. } = &colr.payload {
+        // After meth(1)+prec(1)+approx(1)+enumcs(4) = 7 bytes, remaining is total_size - 7
+        let remaining = total_size.saturating_sub(7);
+        if remaining > 0 && *enumcs != 14 {
+            event_msg!(
+                p_manager,
+                EVT_WARNING,
+                "Bad COLR header box (bad size: %d)\n",
+                total_size,
+            );
+        }
+        if *enumcs == 14 && remaining != 28 && remaining != 0 {
+            event_msg!(
+                p_manager,
+                EVT_WARNING,
+                "Bad COLR header box (CIELab, bad size: %d)\n",
+                total_size,
+            );
+        }
+    }
+    if colr.meth > 2 {
+        event_msg!(p_manager, EVT_INFO,
+                      "COLR BOX meth value is not a regular value (%d), so we will ignore the entire Colour Specification box. \n", colr.meth);
+    }
+    apply_colr(jp2, colr);
+    1
+}
 
 /* *
  * Writes the Channel Definition box.
@@ -563,113 +739,6 @@ pub(super) fn opj_jp2_read_cdef(
         info.push(opj_jp2_cdef_info { cn, typ, asoc });
     }
     jp2.color.jp2_cdef = Some(opj_jp2_cdef { info });
-    1
-}
-
-/* *
- * Reads the Color Specification box.
-*/
-pub(super) fn opj_jp2_read_colr(
-    jp2: &mut opj_jp2,
-    mut buf: &[u8],
-    p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
-    let total_size = buf.len() as u32;
-    if buf.len() < 3 {
-        event_msg!(p_manager, EVT_ERROR, "Bad COLR header box (bad size)\n",);
-        return 0;
-    }
-    if jp2.color.jp2_has_colr != 0 {
-        event_msg!(p_manager, EVT_INFO,
-                      "A conforming JP2 reader shall ignore all Colour Specification boxes after the first, so we ignore this one.\n");
-        return 1;
-    }
-    jp2.meth = buf.read_u8().expect("Buffer should have enough data") as u32;
-    jp2.precedence = buf.read_u8().expect("Buffer should have enough data") as u32;
-    jp2.approx = buf.read_u8().expect("Buffer should have enough data") as u32;
-    if jp2.meth == 1 {
-        if buf.len() < 4 {
-            event_msg!(
-                p_manager,
-                EVT_ERROR,
-                "Bad COLR header box (bad size: %d)\n",
-                total_size,
-            );
-            return 0i32;
-        }
-        jp2.enumcs = buf
-            .read_u32::<BigEndian>()
-            .expect("Buffer should have enough data");
-
-        if buf.len() > 4 && jp2.enumcs != 14 {
-            event_msg!(
-                p_manager,
-                EVT_WARNING,
-                "Bad COLR header box (bad size: %d)\n",
-                total_size,
-            );
-        }
-
-        if jp2.enumcs == 14 {
-            let mut rl = 0u32;
-            let mut ol = 0u32;
-            let mut ra = 0u32;
-            let mut oa = 0u32;
-            let mut rb = 0u32;
-            let mut ob = 0u32;
-            let mut il = 0x443530u32;
-            let mut icc_profile = Vec::with_capacity(9 * core::mem::size_of::<OPJ_UINT32>());
-            icc_profile.write_all(&14u32.to_ne_bytes()).unwrap();
-            if buf.len() == 28 {
-                rl = buf
-                    .read_u32::<BigEndian>()
-                    .expect("Buffer should have enough data");
-                ol = buf
-                    .read_u32::<BigEndian>()
-                    .expect("Buffer should have enough data");
-                ra = buf
-                    .read_u32::<BigEndian>()
-                    .expect("Buffer should have enough data");
-                oa = buf
-                    .read_u32::<BigEndian>()
-                    .expect("Buffer should have enough data");
-                rb = buf
-                    .read_u32::<BigEndian>()
-                    .expect("Buffer should have enough data");
-                ob = buf
-                    .read_u32::<BigEndian>()
-                    .expect("Buffer should have enough data");
-                il = buf
-                    .read_u32::<BigEndian>()
-                    .expect("Buffer should have enough data");
-                icc_profile.write_all(&0u32.to_ne_bytes()).unwrap();
-            } else if buf.len() != 0 {
-                icc_profile.write_all(&0x44454600u32.to_ne_bytes()).unwrap();
-                event_msg!(
-                    p_manager,
-                    EVT_WARNING,
-                    "Bad COLR header box (CIELab, bad size: %d)\n",
-                    total_size,
-                );
-            }
-            icc_profile.write_all(&rl.to_ne_bytes()).unwrap();
-            icc_profile.write_all(&ol.to_ne_bytes()).unwrap();
-            icc_profile.write_all(&ra.to_ne_bytes()).unwrap();
-            icc_profile.write_all(&oa.to_ne_bytes()).unwrap();
-            icc_profile.write_all(&rb.to_ne_bytes()).unwrap();
-            icc_profile.write_all(&ob.to_ne_bytes()).unwrap();
-            icc_profile.write_all(&il.to_ne_bytes()).unwrap();
-            jp2.color.set_cielab_profile(icc_profile);
-        }
-        jp2.color.jp2_has_colr = 1 as OPJ_BYTE
-    } else if jp2.meth == 2 {
-        let mut icc_profile = Vec::from(buf);
-        jp2.color.set_icc_profile(icc_profile);
-        jp2.color.jp2_has_colr = 1 as OPJ_BYTE
-    } else if jp2.meth > 2 {
-        event_msg!(p_manager, EVT_INFO,
-                      "COLR BOX meth value is not a regular value (%d), so we will ignore the entire Colour Specification box. \n", jp2.meth);
-    }
     1
 }
 
