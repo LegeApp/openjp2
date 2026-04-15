@@ -818,7 +818,21 @@ pub(crate) type opj_tccp_t = opj_tccp;
 
 impl Default for opj_tccp {
     fn default() -> Self {
-        unsafe { std::mem::zeroed() }
+        Self {
+            csty: 0,
+            numresolutions: 0,
+            cblkw: 0,
+            cblkh: 0,
+            cblksty: 0,
+            qmfbid: 0,
+            qntsty: 0,
+            stepsizes: [opj_stepsize_t::default(); 97],
+            numgbits: 0,
+            roishift: 0,
+            prcw: [0; 33],
+            prch: [0; 33],
+            m_dc_level_shift: 0,
+        }
     }
 }
 
@@ -828,6 +842,12 @@ pub(crate) struct opj_stepsize {
     pub mant: OPJ_INT32,
 }
 pub(crate) type opj_stepsize_t = opj_stepsize;
+
+impl Default for opj_stepsize {
+    fn default() -> Self {
+        Self { expn: 0, mant: 0 }
+    }
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct opj_ppx_struct {
