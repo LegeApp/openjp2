@@ -329,4 +329,52 @@ These may require changing `opj_tcd_seg_t` / chunk types — announce in agent_c
 
 ## Update 2026-04-14T7 (junior) — `roundtrip-visual` + `lear.png` test **re-applied**
 - **`tests/roundtrip.rs`:** `encode_decode_roundtrip` writes timestamped JP2 + decoded PNG under **`roundtrip-visual/`**; **`lear_png_encode_decode_visual_roundtrip`** encodes **`lear.png`** (crate root or **`OPENJP2_LEAR_PNG`**). Uses **`::image::`** for the PNG crate to avoid clashing with **`openjp2::image`** from **`use openjp2::*`**.
+
+=== CRITICAL: Branch recovery — 2026-04-16 ===
+Agent: Claude Opus 4.6 (senior)
+
+## What happened
+
+Commit `a00155f` (2026-04-15 08:54, "j2k: remove 6 dead extern C declarations") also
+rewrote j2k data-transfer code to call methods that DIDN'T EXIST in image.rs:
+`has_data()`, `data_mut_ptr()`, `take_data()`, `set_data_vec()`. Committed with
+`--no-verify`, skipping build check. **Every commit after a00155f was uncompilable.**
+
+33 commits over ~30 hours were made on broken code by multiple agents. No agent ever
+ran `cargo check`. The "visual regression" we investigated for hours was never a
+regression — the Vec migration methods at 56483c6 were written from scratch to match
+calls that had been dead code for 20+ commits.
+
+## Recovery actions taken
+
+1. Created branch `broken/pre-dwt-refactor` at `93f530a` (old HEAD) to preserve all work
+2. Reset `refactor/idiomatic-hotpath` to `282a6b7` — last commit that actually compiles
+3. Added test fixtures from broken branch (lear.png, tests/test2.jp2)
+4. All 15 tests pass, visual output verified correct
+5. Committed as `0fadbae`
+6. Full recovery documentation in `broken-branch-changes.md`
+
+## Current state
+
+- HEAD: `0fadbae` on `refactor/idiomatic-hotpath`
+- Broken work preserved: `broken/pre-dwt-refactor` branch
+- All tests green, visual output verified
+- Module structure includes: tier1 split, tcd split, j2k split, ht_dec split
+
+## What's preserved at HEAD (282a6b7 base)
+- Tier1 module split + PassType/PassCursor/T1ScheduleCtx
+- TCD module split
+- J2K module dir (params, markers, index, codec, types, convert, decode, encode)
+- HT-dec module split
+- Safe image.rs methods (copy_props, alloc_data, set_data, take_data_ptr, etc.)
+- In-memory Stream + encode_to_vec
+- All roundtrip, repeat_encode, encode_to_vec, stream_mem tests
+
+## What needs to be re-done (from broken/pre-dwt-refactor)
+See `broken-branch-changes.md` for full list with cherry-pick commands.
+Priority: module reorgs first (DWT, foundation, numeric, coders, t2, pi splits),
+then BIO migration, then safe reader batches. Vec migration LAST and with extreme care.
+
+## MANDATORY RULE FOR ALL AGENTS
+**Run `cargo check` before EVERY commit.** No exceptions. No `--no-verify`.
 - **`Cargo.toml`:** dev-deps **`chrono`**, **`image`**. **`.gitignore`:** `roundtrip-visual/`. **`tests/README.md`:** documents artifacts + `lear.png`.
