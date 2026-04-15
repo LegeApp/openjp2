@@ -46,19 +46,52 @@ pub(super) fn opj_jp2_read_jp(
     1
 }
 
-/* *
- * Reads a a FTYP box - File type box
- *
- * @param   p_header_data   the data contained in the FTYP box.
- * @param   jp2             the jpeg2000 file codec.
- * @param   p_header_size   the size of the data contained in the FTYP box.
- * @param   p_manager       the user event manager.
- *
- * @return true if the FTYP box is valid.
- */
+#[derive(Debug, Clone)]
+struct FtypBox {
+    brand: u32,
+    minversion: u32,
+    cl: Vec<u32>,
+}
+
+fn parse_ftyp(mut buf: &[u8]) -> Jp2Result<FtypBox> {
+    if buf.len() < 8 {
+        return Err(Jp2Error::InvalidBox("Error with FTYP signature Box size"));
+    }
+    let brand = buf
+        .read_u32::<BigEndian>()
+        .map_err(|_| Jp2Error::Truncated("FTYP brand"))?;
+    let minversion = buf
+        .read_u32::<BigEndian>()
+        .map_err(|_| Jp2Error::Truncated("FTYP minversion"))?;
+    if buf.len() & 0x3 != 0 {
+        return Err(Jp2Error::InvalidBox("Error with FTYP signature Box size"));
+    }
+    let numcl = buf.len() >> 2;
+    let mut cl = Vec::with_capacity(numcl);
+    for _ in 0..numcl {
+        let value = buf
+            .read_u32::<BigEndian>()
+            .map_err(|_| Jp2Error::Truncated("FTYP compatibility list"))?;
+        cl.push(value);
+    }
+    Ok(FtypBox {
+        brand,
+        minversion,
+        cl,
+    })
+}
+
+fn apply_ftyp(jp2: &mut opj_jp2, ftyp: FtypBox) -> Jp2Result<()> {
+    jp2.brand = ftyp.brand;
+    jp2.minversion = ftyp.minversion;
+    jp2.cl = ftyp.cl;
+    jp2.jp2_state |= JP2_STATE_FILE_TYPE;
+    Ok(())
+}
+
 pub(super) fn opj_jp2_read_ftyp(
     jp2: &mut opj_jp2,
-    mut buf: &[u8],
+    buf: &[u8],
     p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
     if jp2.jp2_state != JP2_STATE_SIGNATURE {
@@ -69,35 +102,19 @@ pub(super) fn opj_jp2_read_ftyp(
         );
         return 0;
     }
-    /* assure length of data is correct */
-    if buf.len() < 8 {
-        event_msg!(p_manager, EVT_ERROR, "Error with FTYP signature Box size\n",);
+    let ftyp = match parse_ftyp(buf) {
+        Ok(v) => v,
+        Err(e) => {
+            let msg = e.to_string();
+            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
+            return 0;
+        }
+    };
+    if let Err(e) = apply_ftyp(jp2, ftyp) {
+        let msg = e.to_string();
+        event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
         return 0;
     }
-    // BR
-    jp2.brand = buf
-        .read_u32::<BigEndian>()
-        .expect("Buffer does not have enough data");
-    // MinV
-    jp2.minversion = buf
-        .read_u32::<BigEndian>()
-        .expect("Buffer does not have enough data");
-    /* the number of remaining bytes should be a multiple of 4 */
-    if buf.len() & 0x3 != 0 {
-        event_msg!(p_manager, EVT_ERROR, "Error with FTYP signature Box size\n",);
-        return 0;
-    }
-    /* div by 4 */
-    let numcl = buf.len() >> 2;
-    jp2.cl = Vec::with_capacity(numcl);
-    for _ in 0..numcl {
-        /* CLi */
-        let value = buf
-            .read_u32::<BigEndian>()
-            .expect("Buffer does not have enough data");
-        jp2.cl.push(value);
-    }
-    jp2.jp2_state |= JP2_STATE_FILE_TYPE;
     1
 }
 
