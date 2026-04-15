@@ -4,17 +4,19 @@ This file tracks **wall-clock time** for the main integration round-trip (`encod
 
 It is meant to spot **performance trends** (improvements or regressions) while the codebase becomes safer and more idiomatic. Timings vary by machine, CPU governor, and load—compare **on the same host** over commits.
 
-The test updates this file **automatically** when timings or `git` HEAD change (see HTML comment below). No environment variable is required. Use `ROUNDTRIP_TIMING_FORCE=1` to rewrite even when unchanged.
+The test appends a new snapshot automatically when timings or `git` HEAD change. Use `ROUNDTRIP_TIMING_FORCE=1` to append even when unchanged.
 
-## Latest snapshot
+## History
 
 <!-- roundtrip-timing-sig:32.214|48.728|34.906|115.848|f1a5ebe2e554 -->
+
+### Snapshot: 2026-04-15 13:54:26 -0700
 
 | Field | Value |
 |-------|-------|
 | **Git commit** | `f1a5ebe2e554` |
 | **Commit date (author)** | `2026-04-15 13:45:17 -0700` |
-| **Recorded at (wall)** | `1776286466.161 (seconds since UNIX epoch, wall clock when test ran)` |
+| **Recorded at (system time)** | `2026-04-15 13:54:26 -0700` |
 | **Test** | `encode_decode_roundtrip` |
 | **Fixture** | `tests/test2.jp2` (see `tests/README.md`) |
 | **Decode fixture** | 32.214 ms |
@@ -22,8 +24,22 @@ The test updates this file **automatically** when timings or `git` HEAD change (
 | **Decode round-trip** | 34.906 ms |
 | **Total** | 115.848 ms |
 
-### Notes
+Change vs previous: n/a (first tracked snapshot in this file).
 
-- **Decode fixture:** open `tests/test2.jp2` → `end_decompress` (file-backed stream).
-- **Re-encode:** `setup_encoder` through `flush` on the decoded image (lossless, same path as synthetic tests).
-- **Decode round-trip:** open temp JP2 → `end_decompress`.
+<!-- roundtrip-timing-sig:49.713|55.048|40.323|145.084|4ac0b02596c8 -->
+
+### Snapshot: 2026-04-15 13:59:34 -07:00
+
+| Field | Value |
+|-------|-------|
+| **Git commit** | `4ac0b02596c8` |
+| **Commit date (author)** | `2026-04-15 13:57:42 -0700` |
+| **Recorded at (system time)** | `2026-04-15 13:59:34 -07:00` |
+| **Test** | `encode_decode_roundtrip` |
+| **Fixture** | `tests/test2.jp2` (see `tests/README.md`) |
+| **Decode fixture** | 49.713 ms |
+| **Re-encode** | 55.048 ms |
+| **Decode round-trip** | 40.323 ms |
+| **Total** | 145.084 ms |
+
+Change vs previous: Decode fixture +54.32%, re-encode +12.97%, decode round-trip +15.52%, total +25.24%.

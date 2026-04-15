@@ -39,12 +39,54 @@ fn git_head_commit_date() -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-/// Writes `docs/ROUNDTRIP_TIMING.md` on every successful run when the snapshot **changes**
-/// (encode/decode/total ms at 3 decimal places or `git` HEAD). Skips disk write when unchanged
-/// so `cargo test` does not dirty the tree on identical runs.
+fn latest_roundtrip_sig(doc: &str) -> Option<String> {
+    const PREFIX: &str = "<!-- roundtrip-timing-sig:";
+    let start = doc.rfind(PREFIX)? + PREFIX.len();
+    let end = doc[start..].find("-->")? + start;
+    Some(doc[start..end].trim().to_string())
+}
+
+fn parse_roundtrip_sig(sig: &str) -> Option<(f64, f64, f64, f64)> {
+    let mut parts = sig.split('|');
+    let decode_fixture = parts.next()?.parse::<f64>().ok()?;
+    let encode = parts.next()?.parse::<f64>().ok()?;
+    let decode_roundtrip = parts.next()?.parse::<f64>().ok()?;
+    let total = parts.next()?.parse::<f64>().ok()?;
+    Some((decode_fixture, encode, decode_roundtrip, total))
+}
+
+fn pct_change(prev: f64, cur: f64) -> Option<f64> {
+    if prev.abs() < f64::EPSILON {
+        None
+    } else {
+        Some((cur - prev) / prev * 100.0)
+    }
+}
+
+fn fmt_pct(change: Option<f64>) -> String {
+    match change {
+        Some(v) => format!("{:+.2}%", v),
+        None => "n/a".to_string(),
+    }
+}
+
+fn roundtrip_timing_doc_header() -> &'static str {
+    r#"# Round-trip encode/decode timing
+
+This file tracks **wall-clock time** for the main integration round-trip (`encode_decode_roundtrip` in `tests/roundtrip.rs`): decode **`tests/test2.jp2`**, losslessly re-encode to a temp JP2, decode again, then assert identical pixels.
+
+It is meant to spot **performance trends** (improvements or regressions) while the codebase becomes safer and more idiomatic. Timings vary by machine, CPU governor, and load—compare **on the same host** over commits.
+
+The test appends a new snapshot automatically when timings or `git` HEAD change. Use `ROUNDTRIP_TIMING_FORCE=1` to append even when unchanged.
+
+## History"#
+}
+
+/// Appends a new snapshot to `docs/ROUNDTRIP_TIMING.md` on successful runs when the latest
+/// signature (encode/decode/total ms at 3 decimals + `git` HEAD) changes.
 ///
-/// Set `ROUNDTRIP_TIMING_FORCE=1` to always rewrite the file. Set `ROUNDTRIP_TIMING_QUIET=1` to
-/// suppress the "updated …" line (timing line on stderr is unchanged).
+/// Set `ROUNDTRIP_TIMING_FORCE=1` to always append even if unchanged. Set
+/// `ROUNDTRIP_TIMING_QUIET=1` to suppress the "updated …" line.
 fn write_roundtrip_timing_doc_if_changed(
     decode_fixture_ms: f64,
     encode_ms: f64,
@@ -52,14 +94,7 @@ fn write_roundtrip_timing_doc_if_changed(
 ) {
     let commit = git_head_short();
     let commit_date = git_head_commit_date();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
-    let recorded = format!(
-        "{sec}.{ms:03} (seconds since UNIX epoch, wall clock when test ran)",
-        sec = now.as_secs(),
-        ms = now.subsec_millis()
-    );
+    let recorded = Local::now().format("%Y-%m-%d %H:%M:%S %:z").to_string();
 
     let total_ms = decode_fixture_ms + encode_ms + decode_roundtrip_ms;
     let sig = format!(
@@ -67,24 +102,41 @@ fn write_roundtrip_timing_doc_if_changed(
         decode_fixture_ms, encode_ms, decode_roundtrip_ms, total_ms, commit
     );
 
-    let body = format!(
-        r#"# Round-trip encode/decode timing
+    let path = Path::new(ROUNDTRIP_TIMING_DOC);
+    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let previous_sig = latest_roundtrip_sig(&existing);
+    let force = std::env::var("ROUNDTRIP_TIMING_FORCE").ok().as_deref() == Some("1");
+    if !force && previous_sig.as_deref() == Some(sig.as_str()) {
+        return;
+    }
 
-This file tracks **wall-clock time** for the main integration round-trip (`encode_decode_roundtrip` in `tests/roundtrip.rs`): decode **`tests/test2.jp2`**, losslessly re-encode to a temp JP2, decode again, then assert identical pixels.
+    let change_line = if let Some(prev_sig) = previous_sig.as_deref() {
+        if let Some((prev_decode, prev_encode, prev_decode_rt, prev_total)) = parse_roundtrip_sig(prev_sig)
+        {
+            format!(
+                "Decode fixture {}, re-encode {}, decode round-trip {}, total {}.",
+                fmt_pct(pct_change(prev_decode, decode_fixture_ms)),
+                fmt_pct(pct_change(prev_encode, encode_ms)),
+                fmt_pct(pct_change(prev_decode_rt, decode_roundtrip_ms)),
+                fmt_pct(pct_change(prev_total, total_ms)),
+            )
+        } else {
+            "n/a (unable to parse previous snapshot).".to_string()
+        }
+    } else {
+        "n/a (first tracked snapshot in this file).".to_string()
+    };
 
-It is meant to spot **performance trends** (improvements or regressions) while the codebase becomes safer and more idiomatic. Timings vary by machine, CPU governor, and load—compare **on the same host** over commits.
+    let entry = format!(
+        r#"<!-- roundtrip-timing-sig:{sig} -->
 
-The test updates this file **automatically** when timings or `git` HEAD change (see HTML comment below). No environment variable is required. Use `ROUNDTRIP_TIMING_FORCE=1` to rewrite even when unchanged.
-
-## Latest snapshot
-
-<!-- roundtrip-timing-sig:{sig} -->
+### Snapshot: {recorded}
 
 | Field | Value |
 |-------|-------|
 | **Git commit** | `{commit}` |
 | **Commit date (author)** | `{commit_date}` |
-| **Recorded at (wall)** | `{recorded}` |
+| **Recorded at (system time)** | `{recorded}` |
 | **Test** | `encode_decode_roundtrip` |
 | **Fixture** | `tests/test2.jp2` (see `tests/README.md`) |
 | **Decode fixture** | {decode_fixture_ms:.3} ms |
@@ -92,11 +144,7 @@ The test updates this file **automatically** when timings or `git` HEAD change (
 | **Decode round-trip** | {decode_roundtrip_ms:.3} ms |
 | **Total** | {total_ms:.3} ms |
 
-### Notes
-
-- **Decode fixture:** open `tests/test2.jp2` → `end_decompress` (file-backed stream).
-- **Re-encode:** `setup_encoder` through `flush` on the decoded image (lossless, same path as synthetic tests).
-- **Decode round-trip:** open temp JP2 → `end_decompress`.
+Change vs previous: {change_line}
 "#,
         sig = sig,
         commit = commit,
@@ -106,17 +154,19 @@ The test updates this file **automatically** when timings or `git` HEAD change (
         encode_ms = encode_ms,
         decode_roundtrip_ms = decode_roundtrip_ms,
         total_ms = total_ms,
+        change_line = change_line,
     );
 
-    let path = Path::new(ROUNDTRIP_TIMING_DOC);
-    let force = std::env::var("ROUNDTRIP_TIMING_FORCE").ok().as_deref() == Some("1");
-    if !force {
-        if let Ok(existing) = std::fs::read_to_string(path) {
-            if existing.contains(&format!("<!-- roundtrip-timing-sig:{sig} -->")) {
-                return;
-            }
-        }
-    }
+    let mut body = if existing.trim().is_empty() {
+        let mut s = roundtrip_timing_doc_header().to_string();
+        s.push_str("\n\n");
+        s
+    } else {
+        let mut s = existing.trim_end().to_string();
+        s.push_str("\n\n");
+        s
+    };
+    body.push_str(&entry);
 
     if let Err(e) = std::fs::write(path, body) {
         eprintln!(
