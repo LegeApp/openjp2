@@ -1,7 +1,7 @@
-use super::event::*;
-use super::j2k::*;
+use crate::event::*;
+use crate::j2k::*;
 use crate::foundation::math::*;
-use super::openjpeg::*;
+use crate::openjpeg::*;
 
 pub type T2_MODE = core::ffi::c_uint;
 pub const FINAL_PASS: T2_MODE = 1;
@@ -2887,10 +2887,7 @@ pub(crate) fn opj_pi_destroy(mut p_pi: *mut opj_pi_iterator_t, mut p_nb_elements
                     let ncomp = (*l_current_pi).numcomps as usize;
                     let pcomps = (*l_current_pi).comps;
                     (*l_current_pi).comps = std::ptr::null_mut::<opj_pi_comp_t>();
-                    debug_assert!(
-                        ncomp > 0,
-                        "numcomps must be > 0 when comps is non-null"
-                    );
+                    debug_assert!(ncomp > 0, "numcomps must be > 0 when comps is non-null");
                     if ncomp > 0 {
                         drop(Vec::from_raw_parts(pcomps, ncomp, ncomp));
                     }
@@ -2982,5 +2979,104 @@ pub(crate) fn opj_pi_next(mut pi: *mut opj_pi_iterator_t) -> OPJ_BOOL {
             _ => {}
         }
         0i32
+    }
+}
+
+// ── Safe RAII wrapper for opj_pi iterator arrays ─────────────────────────
+//
+// Encapsulates the raw `*mut opj_pi_iterator_t` lifecycle behind a safe API.
+// Internally still uses the legacy opj_pi functions for construction, but
+// presents a `PacketCoord`-based iteration interface to callers.
+
+use super::packet_iter::PacketCoord;
+
+/// Owns an array of `opj_pi_iterator_t` (one per POC) and drops them safely.
+pub(crate) struct PiIterators {
+    pi: *mut opj_pi_iterator_t,
+    nb_pocs: u32,
+}
+
+impl PiIterators {
+    /// Create decode-path iterators (wraps `opj_pi_create_decode`).
+    pub fn create_decode(
+        image: *mut opj_image_t,
+        cp: *mut opj_cp_t,
+        tile_no: u32,
+        manager: &mut opj_event_mgr,
+    ) -> Option<Self> {
+        let pi = opj_pi_create_decode(image, cp, tile_no, manager);
+        if pi.is_null() {
+            return None;
+        }
+        let nb_pocs = unsafe { (&(*cp).tcps)[tile_no as usize].numpocs.wrapping_add(1) };
+        Some(Self { pi, nb_pocs })
+    }
+
+    /// Create encode-path iterators (wraps `opj_pi_initialise_encode`).
+    pub fn initialise_encode(
+        image: *const opj_image_t,
+        cp: *mut opj_cp_t,
+        tile_no: u32,
+        t2_mode: J2K_T2_MODE,
+        manager: &mut opj_event_mgr,
+    ) -> Option<Self> {
+        let pi = opj_pi_initialise_encode(image, cp, tile_no, t2_mode, manager);
+        if pi.is_null() {
+            return None;
+        }
+        let nb_pocs = unsafe { (&(*cp).tcps)[tile_no as usize].numpocs.wrapping_add(1) };
+        Some(Self { pi, nb_pocs })
+    }
+
+    /// Set up encode POC state for a specific pino (wraps `opj_pi_create_encode`).
+    pub fn setup_encode(
+        &mut self,
+        cp: *mut opj_cp_t,
+        tile_no: u32,
+        pino: u32,
+        tp_num: u32,
+        tp_pos: i32,
+        t2_mode: J2K_T2_MODE,
+    ) {
+        opj_pi_create_encode(self.pi, cp, tile_no, pino, tp_num, tp_pos, t2_mode);
+    }
+
+    /// Number of POC entries (numpocs + 1).
+    #[inline]
+    pub fn nb_pocs(&self) -> u32 {
+        self.nb_pocs
+    }
+
+    /// Check if the progression order for `pino` is valid (not OPJ_PROG_UNKNOWN).
+    pub fn progression_is_known(&self, pino: u32) -> bool {
+        let prg = unsafe { (*self.pi.offset(pino as isize)).poc.prg as core::ffi::c_int };
+        prg != OPJ_PROG_UNKNOWN as core::ffi::c_int
+    }
+
+    /// Advance the iterator at `pino` to the next packet.
+    /// Returns `Some(PacketCoord)` with the current packet coordinates, or `None` when exhausted.
+    pub fn next_packet(&mut self, pino: u32) -> Option<PacketCoord> {
+        let pi = unsafe { &mut *self.pi.offset(pino as isize) };
+        if opj_pi_next(pi as *mut _) != 0 {
+            Some(PacketCoord {
+                compno: pi.compno,
+                resno: pi.resno,
+                precno: pi.precno,
+                layno: pi.layno,
+            })
+        } else {
+            None
+        }
+    }
+
+    /// Read `tp_on` flag from the first iterator.
+    pub fn tp_on(&self) -> bool {
+        unsafe { (*self.pi).tp_on != 0 }
+    }
+}
+
+impl Drop for PiIterators {
+    fn drop(&mut self) {
+        opj_pi_destroy(self.pi, self.nb_pocs);
     }
 }
