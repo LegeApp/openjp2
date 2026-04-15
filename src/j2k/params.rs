@@ -1,4 +1,9 @@
-use super::*;
+use super::J2KState;
+use crate::cio::{opj_read_bytes_at, opj_write_bytes_at};
+use crate::event::opj_event_mgr;
+use crate::foundation::consts::event::{EVT_ERROR, EVT_WARNING};
+use crate::openjpeg::{OPJ_BOOL, OPJ_INT32, OPJ_UINT32};
+use crate::types::{opj_j2k, opj_tccp_t, opj_tcp_t};
 
 /* *
  * Gets the size taken by writing a SPCod or SPCoc for the given tile and component.
