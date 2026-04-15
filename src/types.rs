@@ -1144,19 +1144,24 @@ pub(crate) struct opj_tcd_precinct {
 }
 pub(crate) type opj_tcd_precinct_t = opj_tcd_precinct;
 
-#[derive(Copy, Clone)]
+/// Sentinel parent index for the tag-tree root (no parent).
+pub(crate) const TGT_NO_PARENT: OPJ_UINT32 = OPJ_UINT32::MAX;
+
+#[derive(Clone)]
 pub(crate) struct opj_tgt_tree {
     pub numleafsh: OPJ_UINT32,
     pub numleafsv: OPJ_UINT32,
     pub numnodes: OPJ_UINT32,
-    pub nodes: *mut opj_tgt_node_t,
+    /// Byte size of the `nodes` buffer (legacy field; equals `nodes.len() * sizeof(node)`).
     pub nodes_size: OPJ_UINT32,
+    pub nodes: Vec<opj_tgt_node_t>,
 }
 pub(crate) type opj_tgt_tree_t = opj_tgt_tree;
 
 #[derive(Copy, Clone)]
 pub(crate) struct opj_tgt_node {
-    pub parent: *mut opj_tgt_node,
+    /// Index of parent in `opj_tgt_tree::nodes`, or [`TGT_NO_PARENT`].
+    pub parent: OPJ_UINT32,
     pub value: OPJ_INT32,
     pub low: OPJ_INT32,
     pub known: OPJ_UINT32,
