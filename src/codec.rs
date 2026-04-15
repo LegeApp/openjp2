@@ -458,7 +458,8 @@ impl Codec {
             CodecType::Encoder(enc) => {
                 return match enc {
                     CodecFormat::J2K(enc) => {
-                        opj_j2k_setup_encoder(enc, parameters, p_image, &mut self.m_event_mgr)
+                        let mut enc_params = EncoderParameters::from_c(parameters);
+                        opj_j2k_setup_encoder(enc, &mut enc_params, p_image, &mut self.m_event_mgr)
                     }
                     CodecFormat::JP2(enc) => {
                         opj_jp2_setup_encoder(enc, parameters, p_image, &mut self.m_event_mgr)

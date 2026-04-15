@@ -33,6 +33,7 @@
 
 pub use crate::image::{opj_image, opj_image_t};
 use crate::malloc::*;
+use crate::types::EncoderMctCustom;
 
 pub type size_t = usize;
 
@@ -241,6 +242,7 @@ pub struct opj_cparameters {
     pub tcp_mct: core::ffi::c_char,
     pub jpip_on: OPJ_BOOL,
     pub mct_data: *mut core::ffi::c_void,
+    pub mct_custom: Option<EncoderMctCustom>,
     pub max_cs_size: core::ffi::c_int,
     pub rsiz: OPJ_UINT16,
 }
@@ -324,6 +326,7 @@ impl Default for opj_cparameters_t {
             tcp_mct: Default::default(),
             jpip_on: Default::default(),
             mct_data: std::ptr::null_mut(),
+            mct_custom: None,
             max_cs_size: Default::default(),
             rsiz: Default::default(),
         }
@@ -349,13 +352,14 @@ impl opj_cparameters_t {
 
     pub fn set_MCT(
         &mut self,
-        mut encoding_matrix: &[f32],
-        mut dc_shift: &[i32],
+        encoding_matrix: &[f32],
+        dc_shift: &[i32],
         nb_comps: u32,
     ) -> bool {
-        let mut l_matrix_size = encoding_matrix.len() * core::mem::size_of::<OPJ_FLOAT32>();
-        let mut l_dc_shift_size = dc_shift.len() * core::mem::size_of::<OPJ_INT32>();
-        let mut l_mct_total_size = l_matrix_size + l_dc_shift_size;
+        let nb = nb_comps as usize;
+        if encoding_matrix.len() != nb.saturating_mul(nb) || dc_shift.len() != nb {
+            return false;
+        }
         /* add MCT capability */
         if self.rsiz as core::ffi::c_int & 0x8000i32 != 0 {
             self.rsiz = (self.rsiz as core::ffi::c_int | 0x100i32) as OPJ_UINT16
@@ -365,30 +369,11 @@ impl opj_cparameters_t {
         self.irreversible = 1i32;
         /* use array based MCT */
         self.tcp_mct = 2 as core::ffi::c_char;
-        self.mct_data = opj_malloc(l_mct_total_size);
-        if self.mct_data.is_null() {
-            return false;
-        }
-        self.get_matrix_mut(nb_comps as usize)
-            .copy_from_slice(encoding_matrix);
-        self.get_dc_shift_mut(nb_comps as usize)
-            .copy_from_slice(dc_shift);
+        self.mct_custom = Some(EncoderMctCustom {
+            matrix: encoding_matrix.to_vec(),
+            dc_shift: dc_shift.to_vec(),
+        });
         true
-    }
-
-    pub fn get_matrix_mut(&mut self, nb_comps: usize) -> &mut [f32] {
-        let mut l_matrix_size = nb_comps * nb_comps;
-        unsafe { core::slice::from_raw_parts_mut(self.mct_data as *mut f32, l_matrix_size) }
-    }
-
-    pub fn get_dc_shift_mut(&mut self, nb_comps: usize) -> &mut [i32] {
-        let mut l_matrix_byte_size = nb_comps * nb_comps * core::mem::size_of::<OPJ_FLOAT32>();
-        unsafe {
-            core::slice::from_raw_parts_mut(
-                self.mct_data.offset(l_matrix_byte_size as isize) as *mut i32,
-                nb_comps,
-            )
-        }
     }
 }
 

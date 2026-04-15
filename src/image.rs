@@ -104,6 +104,35 @@ impl opj_image_comp {
         ptr
     }
 
+    /// Take the pixel data out as a Vec, leaving this component empty.
+    pub fn take_data(&mut self) -> Vec<OPJ_INT32> {
+        if self.data.is_null() {
+            return Vec::new();
+        }
+        let len = self.w as usize * self.h as usize;
+        let mut v = vec![0i32; len];
+        unsafe {
+            std::ptr::copy_nonoverlapping(self.data, v.as_mut_ptr(), len);
+        }
+        self.clear_data();
+        v
+    }
+
+    /// Set the pixel data from a Vec, replacing any existing data.
+    pub fn set_data_vec(&mut self, data: Vec<OPJ_INT32>) {
+        self.clear_data();
+        if data.is_empty() {
+            return;
+        }
+        let byte_len = data.len() * core::mem::size_of::<OPJ_INT32>();
+        unsafe {
+            self.data = opj_image_data_alloc(byte_len) as *mut OPJ_INT32;
+            if !self.data.is_null() {
+                std::ptr::copy_nonoverlapping(data.as_ptr(), self.data, data.len());
+            }
+        }
+    }
+
     pub fn has_data(&self) -> bool {
         !self.data.is_null()
     }

@@ -126,3 +126,48 @@ pub(crate) fn opj_read_float(p_buffer: *const OPJ_BYTE, p_value: *mut OPJ_FLOAT3
         *p_value = opj_read_f32_be(p_buffer);
     }
 }
+
+/// Safe slice-based write: writes `value` as big-endian into `buf[*offset..]`,
+/// advancing `*offset` by `nb_bytes`.
+#[inline]
+pub(crate) fn opj_write_bytes_at(
+    buf: &mut [u8],
+    offset: &mut usize,
+    value: OPJ_UINT32,
+    nb_bytes: usize,
+) {
+    const SIZE: usize = core::mem::size_of::<OPJ_UINT32>();
+    debug_assert!(nb_bytes > 0 && nb_bytes <= SIZE);
+    let be = value.to_be_bytes();
+    buf[*offset..*offset + nb_bytes].copy_from_slice(&be[SIZE - nb_bytes..]);
+    *offset += nb_bytes;
+}
+
+/// Safe slice-based read: reads big-endian `u32` from `buf[*offset..]`,
+/// advancing `*offset` by `nb_bytes`.
+#[inline]
+pub(crate) fn opj_read_bytes_at(buf: &[u8], offset: &mut usize, nb_bytes: usize) -> OPJ_UINT32 {
+    const SIZE: usize = core::mem::size_of::<OPJ_UINT32>();
+    debug_assert!(nb_bytes > 0 && nb_bytes <= SIZE);
+    let mut be = [0u8; SIZE];
+    be[SIZE - nb_bytes..].copy_from_slice(&buf[*offset..*offset + nb_bytes]);
+    *offset += nb_bytes;
+    u32::from_be_bytes(be)
+}
+
+/// Safe slice-based write for f64 (big-endian), advancing offset by 8.
+#[inline]
+pub(crate) fn opj_write_double_at(buf: &mut [u8], offset: &mut usize, value: OPJ_FLOAT64) {
+    let be = (value as f64).to_be_bytes();
+    buf[*offset..*offset + 8].copy_from_slice(&be);
+    *offset += 8;
+}
+
+/// Safe slice-based read for f64 (big-endian), advancing offset by 8.
+#[inline]
+pub(crate) fn opj_read_double_at(buf: &[u8], offset: &mut usize) -> OPJ_FLOAT64 {
+    let mut be = [0u8; 8];
+    be.copy_from_slice(&buf[*offset..*offset + 8]);
+    *offset += 8;
+    f64::from_be_bytes(be)
+}

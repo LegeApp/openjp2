@@ -1284,7 +1284,8 @@ pub(crate) fn opj_jp2_setup_encoder(
         );
         return 0;
     }
-    if opj_j2k_setup_encoder(&mut jp2.j2k, parameters, image, p_manager) == 0 {
+    let mut enc_params = EncoderParameters::from_c(parameters);
+    if opj_j2k_setup_encoder(&mut jp2.j2k, &mut enc_params, image, p_manager) == 0 {
         return 0;
     }
     /* setup the JP2 codec */

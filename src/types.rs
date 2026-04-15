@@ -36,6 +36,13 @@ use super::j2k::*;
 
 use super::event::opj_event_mgr;
 
+/// Encoder-side custom irreversible MCT (`tcp_mct == 2`): `nb_comps²` floats then `nb_comps` DC shifts.
+#[derive(Debug, Clone)]
+pub struct EncoderMctCustom {
+    pub matrix: Vec<f32>,
+    pub dc_shift: Vec<i32>,
+}
+
 #[derive(Clone)]
 pub(crate) struct EncoderParameters {
     pub tile_size_on: OPJ_BOOL,
@@ -46,8 +53,8 @@ pub(crate) struct EncoderParameters {
     pub cp_disto_alloc: core::ffi::c_int,
     pub cp_fixed_alloc: core::ffi::c_int,
     pub cp_fixed_quality: core::ffi::c_int,
-    pub cp_matrice: *mut core::ffi::c_int,
-    pub cp_comment: *mut core::ffi::c_char,
+    pub cp_matrice: alloc::vec::Vec<OPJ_INT32>,
+    pub cp_comment: Option<alloc::ffi::CString>,
     pub csty: core::ffi::c_int,
     pub prog_order: OPJ_PROG_ORDER,
     pub POC: [opj_poc_t; 32],
@@ -79,7 +86,7 @@ pub(crate) struct EncoderParameters {
     pub tp_flag: core::ffi::c_char,
     pub tcp_mct: core::ffi::c_char,
     pub jpip_on: OPJ_BOOL,
-    pub mct_data: *mut core::ffi::c_void,
+    pub mct_custom: Option<EncoderMctCustom>,
     pub max_cs_size: core::ffi::c_int,
     pub rsiz: OPJ_UINT16,
 }
@@ -95,8 +102,8 @@ impl Default for EncoderParameters {
             cp_disto_alloc: Default::default(),
             cp_fixed_alloc: Default::default(),
             cp_fixed_quality: Default::default(),
-            cp_matrice: std::ptr::null_mut(),
-            cp_comment: std::ptr::null_mut(),
+            cp_matrice: alloc::vec::Vec::new(),
+            cp_comment: None,
             csty: Default::default(),
             prog_order: OPJ_LRCP,
             POC: Default::default(),
@@ -128,7 +135,7 @@ impl Default for EncoderParameters {
             tp_flag: Default::default(),
             tcp_mct: Default::default(),
             jpip_on: Default::default(),
-            mct_data: std::ptr::null_mut(),
+            mct_custom: None,
             max_cs_size: Default::default(),
             rsiz: Default::default(),
         }
@@ -146,8 +153,20 @@ impl EncoderParameters {
             cp_disto_alloc: params.cp_disto_alloc,
             cp_fixed_alloc: params.cp_fixed_alloc,
             cp_fixed_quality: params.cp_fixed_quality,
-            cp_matrice: params.cp_matrice,
-            cp_comment: params.cp_comment,
+            cp_matrice: if params.cp_matrice.is_null() {
+                Vec::new()
+            } else {
+                // cp_matrice length = tcp_numlayers * numresolution * 3
+                let n = (params.tcp_numlayers as usize)
+                    .wrapping_mul(params.numresolution as usize)
+                    .wrapping_mul(3);
+                unsafe { std::slice::from_raw_parts(params.cp_matrice, n) }.to_vec()
+            },
+            cp_comment: if params.cp_comment.is_null() {
+                None
+            } else {
+                Some(unsafe { std::ffi::CStr::from_ptr(params.cp_comment) }.to_owned())
+            },
             csty: params.csty,
             prog_order: params.prog_order,
             POC: params.POC,
@@ -179,7 +198,7 @@ impl EncoderParameters {
             tp_flag: params.tp_flag,
             tcp_mct: params.tcp_mct,
             jpip_on: params.jpip_on,
-            mct_data: params.mct_data,
+                mct_custom: params.mct_custom.clone(),
             max_cs_size: params.max_cs_size,
             rsiz: params.rsiz,
         }
