@@ -1,12 +1,14 @@
 use openjp2::openjpeg::{
     opj_create_compress, opj_destroy_codec, opj_encode, opj_end_compress, opj_image_create,
-    opj_image_destroy, opj_set_default_encoder_parameters, opj_setup_encoder, opj_start_compress,
-    opj_stream_create_default_file_stream, opj_stream_destroy,
+    opj_image_destroy, opj_set_default_decoder_parameters, opj_set_default_encoder_parameters,
+    opj_setup_encoder, opj_start_compress, opj_stream_create_default_file_stream,
+    opj_stream_destroy,
 };
 use openjp2::*;
 use std::env;
 use std::ffi::CString;
 use std::mem::MaybeUninit;
+use std::path::PathBuf;
 use tempfile::NamedTempFile;
 
 fn iters() -> usize {
@@ -14,6 +16,22 @@ fn iters() -> usize {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(200)
+}
+
+fn decode_iters() -> usize {
+    env::var("OPENJP2_DECODE_STRESS_ITERS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(30)
+}
+
+fn test_fixture_path() -> PathBuf {
+    let cwd = std::env::current_dir().expect("cwd");
+    let candidate = cwd.join("tests/test2.jp2");
+    if candidate.exists() {
+        return candidate;
+    }
+    PathBuf::from("tests/test2.jp2")
 }
 
 fn make_rgb_image(width: u32, height: u32) -> (Vec<u8>, Box<opj_image>) {
@@ -266,5 +284,21 @@ fn smoke_teardown_which_drop_crashes_safe_api() {
             encode_once_safe_api_and_control_drops(outfile.path(), 64, 64, false, false, true)
         }
         other => panic!("Unknown OPENJP2_DROP_PROBE variant: {other}"),
+    }
+}
+
+#[test]
+fn repeat_decode_safe_api_test2_fixture() {
+    let fixture = test_fixture_path();
+    let n = decode_iters();
+    for _ in 0..n {
+        let mut stream = Stream::new_file(&fixture, 1 << 20, true).expect("open stream");
+        let mut dec_codec = Codec::new_decoder(CODEC_FORMAT::OPJ_CODEC_JP2).unwrap();
+        let mut dec_params = opj_dparameters_t::default();
+        unsafe { opj_set_default_decoder_parameters(&mut dec_params) };
+        assert_ne!(dec_codec.setup_decoder(&mut dec_params), 0);
+        let mut image = dec_codec.read_header(&mut stream).expect("read_header");
+        assert_ne!(dec_codec.decode(&mut stream, &mut image), 0, "decode failed");
+        assert_ne!(dec_codec.end_decompress(&mut stream), 0);
     }
 }
