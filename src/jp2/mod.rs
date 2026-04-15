@@ -1740,7 +1740,7 @@ fn opj_jp2_read_jp2h(jp2: &mut opj_jp2, mut buf: &[u8], p_manager: &mut opj_even
     }
     jp2.jp2_img_state = JP2_IMG_STATE_NONE;
     /* iterate while remaining data */
-    while buf.len() > 0 {
+    while !buf.is_empty() {
         // Try reading box header.
         if let Err(e) = header.read(&mut buf, 0) {
             let msg = format!("Stream error while reading JP2 Header box: {}", e);
@@ -1763,7 +1763,12 @@ fn opj_jp2_read_jp2h(jp2: &mut opj_jp2, mut buf: &[u8], p_manager: &mut opj_even
         let (content, rest) = buf.split_at(content_length);
         buf = rest;
         if header.ty.is_image_header() {
-            if header.read_content(jp2, content, p_manager).is_err() {
+            if let Err(e) = header.read_content(jp2, content, p_manager) {
+                event_msg!(
+                    p_manager,
+                    EVT_ERROR,
+                    &format!("JP2 header box parse failed: {}\n", e),
+                );
                 return 0;
             }
         } else {
