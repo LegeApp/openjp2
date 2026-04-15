@@ -10,6 +10,108 @@ pub struct opj_bio {
     pub ct: OPJ_UINT32,
 }
 pub type opj_bio_t = opj_bio;
+
+impl opj_bio {
+    fn byteout(&mut self) -> bool {
+        unsafe {
+            self.buf = self.buf << 8 & 0xffff;
+            self.ct = if self.buf == 0xff00 { 7 } else { 8 } as OPJ_UINT32;
+            if self.bp as usize >= self.end as usize {
+                return false;
+            }
+            *self.bp = (self.buf >> 8) as OPJ_BYTE;
+            self.bp = self.bp.offset(1);
+            true
+        }
+    }
+
+    fn bytein(&mut self) -> bool {
+        unsafe {
+            self.buf = self.buf << 8 & 0xffff;
+            self.ct = if self.buf == 0xff00 { 7 } else { 8 } as OPJ_UINT32;
+            if self.bp as usize >= self.end as usize {
+                return false;
+            }
+            self.buf |= *self.bp as OPJ_UINT32;
+            self.bp = self.bp.offset(1);
+            true
+        }
+    }
+
+    fn getbit(&mut self) -> OPJ_UINT32 {
+        if self.ct == 0 {
+            self.bytein();
+        }
+        self.ct = self.ct.wrapping_sub(1);
+        (self.buf >> self.ct) & 1
+    }
+
+    fn putbit(&mut self, b: OPJ_UINT32) {
+        if self.ct == 0 {
+            self.byteout();
+        }
+        self.ct = self.ct.wrapping_sub(1);
+        self.buf |= b << self.ct;
+    }
+
+    fn numbytes(&self) -> isize {
+        unsafe { self.bp.offset_from(self.start) }
+    }
+
+    fn init_enc(&mut self, bp: *mut OPJ_BYTE, len: OPJ_UINT32) {
+        unsafe {
+            self.start = bp;
+            self.end = bp.offset(len as isize);
+            self.bp = bp;
+            self.buf = 0;
+            self.ct = 8;
+        }
+    }
+
+    fn init_dec(&mut self, bp: *mut OPJ_BYTE, len: OPJ_UINT32) {
+        unsafe {
+            self.start = bp;
+            self.end = bp.offset(len as isize);
+            self.bp = bp;
+            self.buf = 0;
+            self.ct = 0;
+        }
+    }
+
+    fn write(&mut self, v: OPJ_UINT32, n: OPJ_UINT32) {
+        assert!(n > 0 && n <= 32);
+        for i in (0..n as i32).rev() {
+            self.putbit((v >> i) & 1);
+        }
+    }
+
+    fn read(&mut self, n: OPJ_UINT32) -> OPJ_UINT32 {
+        assert!(n > 0);
+        let mut v: OPJ_UINT32 = 0;
+        for i in (0..n as i32).rev() {
+            v |= self.getbit() << i;
+        }
+        v
+    }
+
+    fn flush(&mut self) -> OPJ_BOOL {
+        if !self.byteout() {
+            return 0;
+        }
+        if self.ct == 7 && !self.byteout() {
+            return 0;
+        }
+        1
+    }
+
+    fn inalign(&mut self) -> OPJ_BOOL {
+        if self.buf & 0xff == 0xff && !self.bytein() {
+            return 0;
+        }
+        self.ct = 0;
+        1
+    }
+}
 /* *
 Write a byte
 @param bio BIO handle
@@ -23,17 +125,7 @@ Write a byte
 ==========================================================
 */
 fn opj_bio_byteout(mut bio: *mut opj_bio_t) -> OPJ_BOOL {
-    unsafe {
-        (*bio).buf = (*bio).buf << 8i32 & 0xffffu32;
-        (*bio).ct = if (*bio).buf == 0xff00u32 { 7i32 } else { 8i32 } as OPJ_UINT32;
-        if (*bio).bp as OPJ_SIZE_T >= (*bio).end as OPJ_SIZE_T {
-            return 0i32;
-        }
-        let fresh0 = (*bio).bp;
-        (*bio).bp = (*bio).bp.offset(1);
-        *fresh0 = ((*bio).buf >> 8i32) as OPJ_BYTE;
-        1i32
-    }
+    unsafe { (*bio).byteout() as OPJ_BOOL }
 }
 /* *
 Read a byte
@@ -41,17 +133,7 @@ Read a byte
 @return Returns OPJ_TRUE if successful, returns OPJ_FALSE otherwise
 */
 fn opj_bio_bytein(mut bio: *mut opj_bio_t) -> OPJ_BOOL {
-    unsafe {
-        (*bio).buf = (*bio).buf << 8i32 & 0xffffu32;
-        (*bio).ct = if (*bio).buf == 0xff00u32 { 7i32 } else { 8i32 } as OPJ_UINT32;
-        if (*bio).bp as OPJ_SIZE_T >= (*bio).end as OPJ_SIZE_T {
-            return 0i32;
-        }
-        let fresh1 = (*bio).bp;
-        (*bio).bp = (*bio).bp.offset(1);
-        (*bio).buf |= *fresh1 as core::ffi::c_uint;
-        1i32
-    }
+    unsafe { (*bio).bytein() as OPJ_BOOL }
 }
 /*
  * The copyright in this software is being made available under the 2-clauses
@@ -99,14 +181,7 @@ Read a bit
 @return Returns the read bit
 */
 fn opj_bio_getbit(mut bio: *mut opj_bio_t) -> OPJ_UINT32 {
-    unsafe {
-        if (*bio).ct == 0u32 {
-            opj_bio_bytein(bio);
-            /* MSD: why not check the return value of this function ? */
-        }
-        (*bio).ct = (*bio).ct.wrapping_sub(1);
-        (*bio).buf >> (*bio).ct & 1u32
-    }
+    unsafe { (*bio).getbit() }
 }
 /*
 ==========================================================
@@ -128,7 +203,7 @@ pub(crate) fn opj_bio_destroy(mut bio: *mut opj_bio_t) {
 }
 
 pub(crate) fn opj_bio_numbytes(mut bio: *mut opj_bio_t) -> isize {
-    unsafe { (*bio).bp.offset_from((*bio).start) }
+    unsafe { (*bio).numbytes() }
 }
 
 pub(crate) fn opj_bio_init_enc(
@@ -136,13 +211,7 @@ pub(crate) fn opj_bio_init_enc(
     mut bp: *mut OPJ_BYTE,
     mut len: OPJ_UINT32,
 ) {
-    unsafe {
-        (*bio).start = bp;
-        (*bio).end = bp.offset(len as isize);
-        (*bio).bp = bp;
-        (*bio).buf = 0 as OPJ_UINT32;
-        (*bio).ct = 8 as OPJ_UINT32;
-    }
+    unsafe { (*bio).init_enc(bp, len) }
 }
 
 pub(crate) fn opj_bio_init_dec(
@@ -150,13 +219,7 @@ pub(crate) fn opj_bio_init_dec(
     mut bp: *mut OPJ_BYTE,
     mut len: OPJ_UINT32,
 ) {
-    unsafe {
-        (*bio).start = bp;
-        (*bio).end = bp.offset(len as isize);
-        (*bio).bp = bp;
-        (*bio).buf = 0 as OPJ_UINT32;
-        (*bio).ct = 0 as OPJ_UINT32;
-    }
+    unsafe { (*bio).init_dec(bp, len) }
 }
 /* *
 Write a bit
@@ -165,58 +228,21 @@ Write a bit
 */
 
 pub(crate) fn opj_bio_putbit(mut bio: *mut opj_bio_t, mut b: OPJ_UINT32) {
-    unsafe {
-        if (*bio).ct == 0u32 {
-            opj_bio_byteout(bio);
-            /* MSD: why not check the return value of this function ? */
-        }
-        (*bio).ct -= 1;
-        (*bio).buf |= b << (*bio).ct;
-    }
+    unsafe { (*bio).putbit(b) }
 }
 
 pub(crate) fn opj_bio_write(mut bio: *mut opj_bio_t, mut v: OPJ_UINT32, mut n: OPJ_UINT32) {
-    let mut i: OPJ_INT32 = 0;
-    assert!(n > 0u32 && n <= 32u32);
-    i = n as OPJ_INT32 - 1i32;
-    while i >= 0i32 {
-        opj_bio_putbit(bio, v >> i & 1u32);
-        i -= 1
-    }
+    unsafe { (*bio).write(v, n) }
 }
 
 pub(crate) fn opj_bio_read(mut bio: *mut opj_bio_t, mut n: OPJ_UINT32) -> OPJ_UINT32 {
-    let mut i: OPJ_INT32 = 0;
-    let mut v: OPJ_UINT32 = 0;
-    assert!(n > 0u32);
-    v = 0u32;
-    i = n as OPJ_INT32 - 1i32;
-    while i >= 0i32 {
-        v |= opj_bio_getbit(bio) << i;
-        i -= 1
-        /* can't overflow, opj_bio_getbit returns 0 or 1 */
-    }
-    v
+    unsafe { (*bio).read(n) }
 }
 
 pub(crate) fn opj_bio_flush(mut bio: *mut opj_bio_t) -> OPJ_BOOL {
-    unsafe {
-        if opj_bio_byteout(bio) == 0 {
-            return 0i32;
-        }
-        if (*bio).ct == 7u32 && opj_bio_byteout(bio) == 0 {
-            return 0i32;
-        }
-        1i32
-    }
+    unsafe { (*bio).flush() }
 }
 
 pub(crate) fn opj_bio_inalign(mut bio: *mut opj_bio_t) -> OPJ_BOOL {
-    unsafe {
-        if (*bio).buf & 0xffu32 == 0xffu32 && opj_bio_bytein(bio) == 0 {
-            return 0i32;
-        }
-        (*bio).ct = 0 as OPJ_UINT32;
-        1i32
-    }
+    unsafe { (*bio).inalign() }
 }
