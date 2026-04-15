@@ -1255,8 +1255,8 @@ pub(crate) fn opj_jp2_setup_decoder(mut jp2: &mut opj_jp2, mut parameters: &mut 
     jp2.ignore_pclr_cmap_cdef = (parameters.flags & 0x1u32) as OPJ_BOOL;
 }
 
-pub(crate) fn opj_jp2_decoder_set_strict_mode(mut jp2: &mut opj_jp2, mut strict: OPJ_BOOL) {
-    opj_j2k_decoder_set_strict_mode(&mut jp2.j2k, strict);
+pub(crate) fn opj_jp2_decoder_set_strict_mode(jp2: &mut opj_jp2, strict: bool) {
+    opj_j2k_decoder_set_strict_mode(&mut jp2.j2k, if strict { 1 } else { 0 });
 }
 
 pub(crate) fn opj_jp2_set_threads(mut jp2: &mut opj_jp2, mut num_threads: OPJ_UINT32) -> OPJ_BOOL {

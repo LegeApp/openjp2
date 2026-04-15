@@ -210,7 +210,7 @@ impl Codec {
                         opj_j2k_decoder_set_strict_mode(dec, strict);
                     }
                     CodecFormat::JP2(dec) => {
-                        opj_jp2_decoder_set_strict_mode(dec, strict);
+                        opj_jp2_decoder_set_strict_mode(dec, strict != 0);
                     }
                 }
                 1
