@@ -5,7 +5,7 @@ use super::math::*;
 use super::mct::*;
 use super::openjpeg::*;
 use super::pi::*;
-use super::t1::*;
+use super::tier1::*;
 use super::t2::*;
 use super::tgt::*;
 #[cfg(feature = "profiler")]

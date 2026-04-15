@@ -1,6 +1,6 @@
 use super::event::*;
 use super::openjpeg::*;
-use super::t1::*;
+use super::tier1::*;
 use super::t1_ht_luts::*;
 
 #[cfg(feature = "profiler")]
@@ -1192,24 +1192,22 @@ fn opj_t1_allocate_buffers(
     mut w: OPJ_UINT32,
     mut h: OPJ_UINT32,
 ) -> OPJ_BOOL {
-    let mut flagssize: usize = 0;
     /* No risk of overflow. Prior checks ensure those assert are met */
     /* They are per the specification */
 
     assert!(w <= 1024u32);
     assert!(h <= 1024u32);
     assert!(w.wrapping_mul(h) <= 4096u32);
-    /* encoder uses tile buffer, so no need to allocate */
     let datasize = w * h;
-    t1.data.resize(datasize as usize);
+    t1.scratch.coeffs.resize(datasize as usize, 0);
     // We expand these buffers to multiples of 16 bytes.
     // We need 4 buffers of 129 integers each, expanded to 132 integers each
     // We also need 514 bytes of buffer, expanded to 528 bytes
-    flagssize = 132usize * core::mem::size_of::<OPJ_UINT32>() * 4; // expanded to multiple of 16
-    flagssize += 528; // 514 expanded to multiples of 16
-    t1.flags.resize(flagssize);
+    let flagssize = 132usize * core::mem::size_of::<OPJ_UINT32>() * 4 + 528;
+    t1.scratch.flags.resize_words_only(flagssize);
     t1.w = w;
     t1.h = h;
+    t1.datasize = datasize;
     1i32
 }
 //* ***********************************************************************/
@@ -1376,7 +1374,7 @@ pub(crate) fn opj_t1_ht_decode_cblk(
         // OPJ_BYTE* coded_data is a pointer to bitstream
         coded_data = cblkdata;
         // OPJ_UINT32* decoded_data is a pointer to decoded codeblock data buf.
-        decoded_data = t1.data.as_mut_ptr() as *mut OPJ_UINT32;
+        decoded_data = t1.scratch.coeffs.as_mut_ptr() as *mut OPJ_UINT32;
         // OPJ_UINT32 num_passes is the number of passes: 1 if CUP only, 2 for
         // CUP+SPP, and 3 for CUP+SPP+MRP
         num_passes = if (*cblk).numsegs > 0u32 {
@@ -1421,7 +1419,7 @@ pub(crate) fn opj_t1_ht_decode_cblk(
          *  To work in OpenJPEG these buffers has been expanded to 132.
          */
         // OPJ_UINT32 *pflags, *sigma1, *sigma2, *mbr1, *mbr2, *sip, sip_shift;
-        pflags = t1.flags.as_mut_ptr() as *mut OPJ_UINT32;
+        pflags = t1.scratch.flags.words.as_mut_ptr() as *mut OPJ_UINT32;
         sigma1 = pflags;
         sigma2 = sigma1.offset(132);
         // mbr arrangement is similar to sigma; mbr contains locations

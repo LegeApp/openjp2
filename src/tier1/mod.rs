@@ -1,19 +1,23 @@
-use super::consts::*;
-use super::dwt::*;
-use super::event::*;
-use super::ht_dec::*;
-use super::math::*;
-use super::mqc::*;
-use super::openjpeg::*;
-use super::t1_luts::*;
-use super::tcd::*;
+mod flags;
+mod helpers;
+mod metrics;
 
-use core::{
-    cell::RefCell,
-    ops::{AddAssign, Deref, DerefMut, Index, IndexMut},
-};
+use crate::consts::*;
+use crate::event::*;
+use crate::ht_dec::*;
+use crate::math::*;
+use crate::mqc::*;
+use crate::openjpeg::*;
+use crate::t1_luts::*;
+use crate::tcd::*;
 
-use super::malloc::*;
+use core::ops::{AddAssign, Deref, DerefMut, Index, IndexMut};
+
+use crate::malloc::*;
+
+use flags::*;
+use helpers::*;
+use metrics::weighted_mse_decrement;
 
 extern "C" {
     fn memset(_: *mut core::ffi::c_void, _: core::ffi::c_int, _: usize) -> *mut core::ffi::c_void;
@@ -26,8 +30,95 @@ extern "C" {
 }
 
 #[derive(Default)]
-pub(crate) struct T1Flags {
-    flags: Vec<opj_flag_t>,
+pub(crate) struct Tier1Scratch {
+    pub(crate) coeffs: Vec<i32>,
+    pub(crate) flags: FlagGrid,
+}
+
+/// Reusable Tier-1 state: MQ coder, scratch buffers, and codestream coalescing buffer.
+pub(crate) struct Tier1Coder {
+    pub mqc: opj_mqc_t,
+    pub(crate) scratch: Tier1Scratch,
+    decode_into: Option<*mut OPJ_INT32>,
+    pub w: OPJ_UINT32,
+    pub h: OPJ_UINT32,
+    pub datasize: OPJ_UINT32,
+    pub encoder: OPJ_BOOL,
+    pub mustuse_cblkdatabuffer: OPJ_BOOL,
+    pub cblkdatabuffer: Vec<OPJ_BYTE>,
+}
+
+pub(crate) type opj_t1 = Tier1Coder;
+pub(crate) type opj_t1_t = Tier1Coder;
+
+impl Default for Tier1Coder {
+    fn default() -> Self {
+        Self {
+            mqc: opj_mqc::default(),
+            scratch: Tier1Scratch::default(),
+            decode_into: None,
+            w: 0,
+            h: 0,
+            datasize: 0,
+            encoder: 0,
+            mustuse_cblkdatabuffer: 0,
+            cblkdatabuffer: Vec::new(),
+        }
+    }
+}
+
+impl Drop for Tier1Coder {
+    fn drop(&mut self) {
+        // `cblkdatabuffer` is Vec-owned.
+    }
+}
+
+impl Tier1Coder {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn set_decoded_data(&mut self, decoded_data: *mut OPJ_INT32) {
+        self.decode_into = Some(decoded_data);
+    }
+
+    fn reset_decoded_data(&mut self) {
+        self.decode_into = None;
+    }
+
+    #[inline]
+    fn coeff_len(&self) -> usize {
+        self.w.wrapping_mul(self.h) as usize
+    }
+
+    fn coeffs_mut(&mut self) -> &mut [i32] {
+        let len = self.coeff_len();
+        if let Some(p) = self.decode_into {
+            unsafe { core::slice::from_raw_parts_mut(p, len) }
+        } else {
+            &mut self.scratch.coeffs[..len]
+        }
+    }
+
+    fn coeffs_mut_ptr(&mut self) -> *mut i32 {
+        self.coeffs_mut().as_mut_ptr()
+    }
+
+    fn data_offset(&mut self, offset: isize) -> DataPtr {
+        unsafe {
+            DataPtr {
+                data: self.coeffs_mut_ptr().offset(offset),
+            }
+        }
+    }
+
+    fn flags_ptr_at(&mut self, word_index: usize) -> FlagsPtr {
+        unsafe {
+            FlagsPtr {
+                flags: self.scratch.flags.words.as_mut_ptr().add(word_index),
+            }
+        }
+    }
 }
 
 #[derive(Copy, Clone)]
@@ -87,39 +178,6 @@ impl FlagsPtr {
     }
 }
 
-impl T1Flags {
-    fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn resize(&mut self, len: usize) {
-        if self.flags.len() != len {
-            self.flags = vec![0; len];
-        } else {
-            for flag in &mut self.flags {
-                *flag = 0;
-            }
-        }
-    }
-
-    pub fn as_mut_ptr(&mut self) -> *mut opj_flag_t {
-        self.flags.as_mut_ptr()
-    }
-
-    pub fn offset(&mut self, offset: isize) -> FlagsPtr {
-        unsafe {
-            FlagsPtr {
-                flags: self.as_mut_ptr().offset(offset),
-            }
-        }
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct T1Data {
-    data: Vec<i32>,
-}
-
 #[derive(Copy, Clone)]
 pub(crate) struct DataPtr {
     data: *mut i32,
@@ -177,101 +235,6 @@ impl DataPtr {
     }
 }
 
-impl T1Data {
-    fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn resize(&mut self, len: usize) {
-        if self.data.len() != len {
-            self.data = vec![0; len];
-        } else {
-            for data in &mut self.data {
-                *data = 0;
-            }
-        }
-    }
-
-    pub fn as_mut_ptr(&mut self) -> *mut i32 {
-        self.data.as_mut_ptr()
-    }
-
-    pub fn offset(&mut self, offset: isize) -> DataPtr {
-        unsafe {
-            DataPtr {
-                data: self.as_mut_ptr().offset(offset),
-            }
-        }
-    }
-}
-
-pub(crate) struct opj_t1 {
-    pub mqc: opj_mqc_t,
-    pub data: T1Data,
-    decoded_data: Option<*mut OPJ_INT32>,
-    pub flags: T1Flags,
-    pub w: OPJ_UINT32,
-    pub h: OPJ_UINT32,
-    pub datasize: OPJ_UINT32,
-    pub encoder: OPJ_BOOL,
-    pub mustuse_cblkdatabuffer: OPJ_BOOL,
-    pub cblkdatabuffer: Vec<OPJ_BYTE>,
-}
-pub(crate) type opj_t1_t = opj_t1;
-
-impl Default for opj_t1 {
-    fn default() -> Self {
-        Self {
-            mqc: opj_mqc::default(),
-            data: T1Data::default(),
-            decoded_data: None,
-            flags: T1Flags::default(),
-            w: 0,
-            h: 0,
-            datasize: 0,
-            encoder: 0,
-            mustuse_cblkdatabuffer: 0,
-            cblkdatabuffer: Vec::new(),
-        }
-    }
-}
-
-impl Drop for opj_t1 {
-    fn drop(&mut self) {
-        // `cblkdatabuffer` is Vec-owned now.
-    }
-}
-
-impl opj_t1 {
-    fn new() -> Self {
-        Self::default()
-    }
-
-    fn set_decoded_data(&mut self, decoded_data: *mut OPJ_INT32) {
-        self.decoded_data = Some(decoded_data);
-    }
-
-    fn reset_decoded_data(&mut self) {
-        self.decoded_data = None;
-    }
-
-    fn data_offset(&mut self, offset: isize) -> DataPtr {
-        if let Some(decoded_data) = self.decoded_data {
-            unsafe {
-                DataPtr {
-                    data: decoded_data.offset(offset),
-                }
-            }
-        } else {
-            self.data.offset(offset)
-        }
-    }
-}
-
-thread_local! {
-  static T1: RefCell<opj_t1> = RefCell::new(opj_t1::new())
-}
-
 pub(crate) struct opj_t1_cblk_encode_processing_job_t {
     pub compno: OPJ_UINT32,
     pub resno: OPJ_UINT32,
@@ -296,113 +259,6 @@ pub(crate) struct opj_t1_cblk_decode_processing_job_t {
     pub pret: *mut OPJ_BOOL,
     pub p_manager: opj_event_mgr,
     pub check_pterm: OPJ_BOOL,
-}
-
-#[inline]
-fn opj_t1_setcurctx(mqc: &mut opj_mqc_t, ctxno: u8) {
-    mqc.set_curctx(ctxno);
-}
-
-/* Macros to deal with signed integer with just MSB bit set for
- * negative values (smr = signed magnitude representation) */
-//#define opj_smr_abs(x)  (((OPJ_UINT32)(x)) & 0x7FFFFFFFU)
-fn opj_smr_abs(x: i32) -> u32 {
-    x as u32 & 0x7FFFFFFFu32
-}
-
-//#define opj_smr_sign(x) (((OPJ_UINT32)(x)) >> 31)
-fn opj_smr_sign(x: i32) -> u32 {
-    x as u32 >> 31
-}
-
-//#define opj_to_smr(x)   ((x) >= 0 ? (OPJ_UINT32)(x) : ((OPJ_UINT32)(-x) | 0x80000000U))
-fn opj_to_smr(x: i32) -> u32 {
-    if x >= 0 {
-        x as u32
-    } else {
-        -x as u32 | 0x80000000
-    }
-}
-
-/* * @name Local static functions */
-/*@{*/
-/*@}*/
-/*@}*/
-/* ----------------------------------------------------------------------- */
-
-#[inline]
-fn opj_t1_getctxno_zc(mut mqc: &mut opj_mqc_t, f: OPJ_UINT32) -> OPJ_BYTE {
-    mqc.lut_ctxno_zc_orient[(f & T1_SIGMA_NEIGHBOURS) as usize]
-}
-
-#[inline]
-fn opj_t1_getctxtno_sc_or_spb_index(
-    mut fX: OPJ_UINT32,
-    mut pfX: OPJ_UINT32,
-    mut nfX: OPJ_UINT32,
-    mut ci: OPJ_UINT32,
-) -> OPJ_UINT32 {
-    /*
-      0 pfX T1_CHI_THIS           T1_LUT_SGN_W
-      1 tfX T1_SIGMA_1            T1_LUT_SIG_N
-      2 nfX T1_CHI_THIS           T1_LUT_SGN_E
-      3 tfX T1_SIGMA_3            T1_LUT_SIG_W
-      4  fX T1_CHI_(THIS - 1)     T1_LUT_SGN_N
-      5 tfX T1_SIGMA_5            T1_LUT_SIG_E
-      6  fX T1_CHI_(THIS + 1)     T1_LUT_SGN_S
-      7 tfX T1_SIGMA_7            T1_LUT_SIG_S
-    */
-
-    let mut lu = fX >> ci.wrapping_mul(3) & (T1_SIGMA_1 | T1_SIGMA_3 | T1_SIGMA_5 | T1_SIGMA_7);
-
-    lu |= (pfX >> T1_CHI_THIS_I.wrapping_add(ci.wrapping_mul(3))) & (1 << 0);
-    lu |= (nfX >> (T1_CHI_THIS_I - 2).wrapping_add(ci.wrapping_mul(3))) & (1 << 2);
-    if ci == 0 {
-        lu |= (fX >> (T1_CHI_0_I - 4)) & (1 << 4);
-    } else {
-        lu |= (fX >> (T1_CHI_1_I - 4).wrapping_add(ci.wrapping_sub(1).wrapping_mul(3))) & (1 << 4);
-    }
-    lu |= (fX >> (T1_CHI_2_I - 6).wrapping_add(ci.wrapping_mul(3))) & (1 << 6);
-    lu
-}
-
-#[inline]
-fn opj_t1_getctxno_sc(mut lu: OPJ_UINT32) -> OPJ_BYTE {
-    lut_ctxno_sc[lu as usize]
-}
-
-#[inline]
-fn opj_t1_getctxno_mag(mut f: OPJ_UINT32) -> u8 {
-    let tmp = if f & T1_SIGMA_NEIGHBOURS != 0 {
-        T1_CTXNO_MAG + 1
-    } else {
-        T1_CTXNO_MAG
-    };
-
-    if f & T1_MU_0 != 0 {
-        T1_CTXNO_MAG + 2
-    } else {
-        tmp
-    }
-}
-
-#[inline]
-fn opj_t1_getspb(mut lu: OPJ_UINT32) -> OPJ_BYTE {
-    lut_spb[lu as usize]
-}
-
-fn opj_t1_getnmsedec_sig(mut x: OPJ_UINT32, mut bitpos: OPJ_UINT32) -> OPJ_INT16 {
-    if bitpos > 0 {
-        return lut_nmsedec_sig[((x >> bitpos) & ((1 << T1_NMSEDEC_BITS) - 1)) as usize];
-    }
-    lut_nmsedec_sig0[(x & ((1 << T1_NMSEDEC_BITS) - 1)) as usize]
-}
-
-fn opj_t1_getnmsedec_ref(mut x: OPJ_UINT32, mut bitpos: OPJ_UINT32) -> OPJ_INT16 {
-    if bitpos > 0 {
-        return lut_nmsedec_ref[((x >> bitpos) & ((1 << T1_NMSEDEC_BITS) - 1)) as usize];
-    }
-    lut_nmsedec_ref0[(x & ((1 << T1_NMSEDEC_BITS) - 1)) as usize]
 }
 
 #[inline]
@@ -476,14 +332,14 @@ fn opj_t1_enc_sigpass_step_macro(
         if (flags & ((T1_SIGMA_THIS | T1_PI_THIS) << ci.wrapping_mul(3))) == 0
             && (flags & (T1_SIGMA_NEIGHBOURS << ci.wrapping_mul(3))) != 0
         {
-            let ctxt1 = opj_t1_getctxno_zc(mqc, flags >> ci.wrapping_mul(3));
-            v = if opj_smr_abs(*l_datap) & one != 0 {
+            let ctxt1 = zero_coding_ctx(mqc, flags >> ci.wrapping_mul(3));
+            v = if smr_abs(*l_datap) & one != 0 {
                 1
             } else {
                 0
             };
             log::debug!("   ctxt1={}", ctxt1);
-            opj_t1_setcurctx(mqc, ctxt1);
+            set_curctx(mqc, ctxt1);
 
             if type_0 == T1_TYPE_RAW {
                 /* BYPASS/LAZY MODE */
@@ -492,17 +348,17 @@ fn opj_t1_enc_sigpass_step_macro(
                 opj_mqc_encode_macro(mqc, v);
             }
             if v != 0 {
-                let lu = opj_t1_getctxtno_sc_or_spb_index(flags, flagsp[-1], flagsp[1], ci);
-                let ctxt2 = opj_t1_getctxno_sc(lu);
-                v = opj_smr_sign(*l_datap);
-                *nmsedec += opj_t1_getnmsedec_sig(opj_smr_abs(*l_datap), bpno as u32) as i32;
+                let lu = sign_coding_ctx_index(flags, flagsp[-1], flagsp[1], ci);
+                let ctxt2 = sign_coding_ctx(lu);
+                v = smr_sign(*l_datap);
+                *nmsedec += nmsedec_sig(smr_abs(*l_datap), bpno as u32) as i32;
                 log::debug!("   ctxt2={}", ctxt2);
-                opj_t1_setcurctx(mqc, ctxt2);
+                set_curctx(mqc, ctxt2);
                 if type_0 == T1_TYPE_RAW {
                     /* BYPASS/LAZY MODE */
                     opj_mqc_bypass_enc_macro(mqc, v);
                 } else {
-                    let spb = opj_t1_getspb(lu) as OPJ_UINT32;
+                    let spb = sign_prediction_bit(lu) as OPJ_UINT32;
                     log::debug!("   spb={}", spb);
                     opj_mqc_encode_macro(mqc, v ^ spb);
                 }
@@ -553,14 +409,14 @@ fn opj_t1_dec_sigpass_step_mqc_macro(
     if (flags & ((T1_SIGMA_THIS | T1_PI_THIS) << ci.wrapping_mul(3))) == 0
         && (flags & (T1_SIGMA_NEIGHBOURS << ci.wrapping_mul(3))) != 0
     {
-        let ctxt1 = opj_t1_getctxno_zc(mqc, flags >> ci.wrapping_mul(3));
-        opj_t1_setcurctx(mqc, ctxt1);
+        let ctxt1 = zero_coding_ctx(mqc, flags >> ci.wrapping_mul(3));
+        set_curctx(mqc, ctxt1);
         opj_mqc_decode_macro(&mut v, mqc);
         if v != 0 {
-            let mut lu = opj_t1_getctxtno_sc_or_spb_index(flags, flagsp[-1], flagsp[1], ci);
-            let mut ctxt2 = opj_t1_getctxno_sc(lu);
-            let mut spb = opj_t1_getspb(lu) as OPJ_UINT32;
-            opj_t1_setcurctx(mqc, ctxt2);
+            let mut lu = sign_coding_ctx_index(flags, flagsp[-1], flagsp[1], ci);
+            let mut ctxt2 = sign_coding_ctx(lu);
+            let mut spb = sign_prediction_bit(lu) as OPJ_UINT32;
+            set_curctx(mqc, ctxt2);
             opj_mqc_decode_macro(&mut v, mqc);
             v ^= spb;
             *datap.offset(ci.wrapping_mul(data_stride) as isize) =
@@ -588,8 +444,9 @@ fn opj_t1_dec_sigpass_step_mqc(
 
 // #define T1_FLAGS(x, y)
 fn t1_flags(t1: &mut opj_t1_t, x: u32, y: u32) -> FlagsPtr {
-    t1.flags
-        .offset((x + 1).wrapping_add((y / 4 + 1).wrapping_mul(t1.w.wrapping_add(2))) as isize)
+    let stride = t1.scratch.flags.stride;
+    let idx = y.wrapping_div(4).wrapping_add(1) as usize * stride + x.wrapping_add(1) as usize;
+    t1.flags_ptr_at(idx)
 }
 
 /* *
@@ -816,8 +673,8 @@ fn opj_t1_dec_sigpass_mqc_internal(
     let mut j = 0;
     let mut k = 0;
     let mut data = t1.data_offset(0);
-    let mut flagsp = t1.flags.offset(flags_stride as isize + 1);
     let l_w = w;
+    let mut flagsp = t1.flags_ptr_at(flags_stride as usize + 1);
     let mqc = &mut t1.mqc;
     let mut v = 0;
     one = 1 << bpno;
@@ -960,12 +817,12 @@ fn opj_t1_enc_refpass_step_macro(
             == (T1_SIGMA_THIS << ci.wrapping_mul(3))
         {
             let shift_flags = flags >> ci.wrapping_mul(3);
-            let ctxt = opj_t1_getctxno_mag(shift_flags);
-            let abs_data = opj_smr_abs(*l_datap);
-            *nmsedec += opj_t1_getnmsedec_ref(abs_data, bpno as u32) as i32;
+            let ctxt = magnitude_ctx(shift_flags);
+            let abs_data = smr_abs(*l_datap);
+            *nmsedec += nmsedec_ref(abs_data, bpno as u32) as i32;
             v = if abs_data & one != 0 { 1 } else { 0 };
             log::debug!("   ctxt={}", ctxt);
-            opj_t1_setcurctx(mqc, ctxt);
+            set_curctx(mqc, ctxt);
 
             if type_0 == T1_TYPE_RAW {
                 /* BYPASS/LAZY MODE */
@@ -1016,8 +873,8 @@ fn opj_t1_dec_refpass_step_mqc_macro(
     if (flags & ((T1_SIGMA_THIS | T1_PI_THIS) << ci.wrapping_mul(3)))
         == (T1_SIGMA_THIS << ci.wrapping_mul(3))
     {
-        let ctxt = opj_t1_getctxno_mag(flags >> ci.wrapping_mul(3));
-        opj_t1_setcurctx(mqc, ctxt);
+        let ctxt = magnitude_ctx(flags >> ci.wrapping_mul(3));
+        set_curctx(mqc, ctxt);
         opj_mqc_decode_macro(v, mqc);
         let mut datap = datap.offset(ci.wrapping_mul(data_stride) as isize);
         *datap += if *v ^ (*datap < 0) as u32 != 0 {
@@ -1221,8 +1078,8 @@ fn opj_t1_dec_refpass_mqc_internal(
     let mut j = 0;
     let mut k = 0;
     let mut data = t1.data_offset(0);
-    let mut flagsp = t1.flags.offset(flags_stride as isize + 1);
     let l_w = w;
+    let mut flagsp = t1.flags_ptr_at(flags_stride as usize + 1);
     let mqc = &mut t1.mqc;
     let mut v = 0;
     one = 1 << bpno;
@@ -1320,10 +1177,10 @@ fn opj_t1_enc_clnpass_step_macro(
                 if agg != 0 && ci == runlen {
                     goto_PARTIAL = true;
                 } else if (*flagsp & ((T1_SIGMA_THIS | T1_PI_THIS) << ci.wrapping_mul(3))) == 0 {
-                    let ctxt1 = opj_t1_getctxno_zc(mqc, *flagsp >> ci.wrapping_mul(3));
+                    let ctxt1 = zero_coding_ctx(mqc, *flagsp >> ci.wrapping_mul(3));
                     log::debug!("   ctxt1={}", ctxt1);
-                    opj_t1_setcurctx(mqc, ctxt1);
-                    v = if opj_smr_abs(*l_datap) & one != 0 {
+                    set_curctx(mqc, ctxt1);
+                    v = if smr_abs(*l_datap) & one != 0 {
                         1
                     } else {
                         0
@@ -1334,14 +1191,14 @@ fn opj_t1_enc_clnpass_step_macro(
                     }
                 }
                 if goto_PARTIAL {
-                    let lu = opj_t1_getctxtno_sc_or_spb_index(*flagsp, flagsp[-1], flagsp[1], ci);
-                    *nmsedec += opj_t1_getnmsedec_sig(opj_smr_abs(*l_datap), bpno as u32) as i32;
-                    let ctxt2 = opj_t1_getctxno_sc(lu);
+                    let lu = sign_coding_ctx_index(*flagsp, flagsp[-1], flagsp[1], ci);
+                    *nmsedec += nmsedec_sig(smr_abs(*l_datap), bpno as u32) as i32;
+                    let ctxt2 = sign_coding_ctx(lu);
                     log::debug!("   ctxt2={}", ctxt2);
-                    opj_t1_setcurctx(mqc, ctxt2);
+                    set_curctx(mqc, ctxt2);
 
-                    v = opj_smr_sign(*l_datap);
-                    let spb = opj_t1_getspb(lu);
+                    v = smr_sign(*l_datap);
+                    let spb = sign_prediction_bit(lu);
                     log::debug!("   spb={}", spb);
                     opj_mqc_encode_macro(mqc, v ^ spb as u32);
                     let vsc = if (cblksty & J2K_CCP_CBLKSTY_VSC) != 0 && ci == 0 {
@@ -1375,17 +1232,17 @@ fn opj_t1_dec_clnpass_step_macro(
     let flags = flagsp[0];
     if !check_flags || (flags & ((T1_SIGMA_THIS | T1_PI_THIS) << ci.wrapping_mul(3))) == 0 {
         if !partial {
-            let ctxt1 = opj_t1_getctxno_zc(mqc, flags >> ci.wrapping_mul(3));
-            opj_t1_setcurctx(mqc, ctxt1);
+            let ctxt1 = zero_coding_ctx(mqc, flags >> ci.wrapping_mul(3));
+            set_curctx(mqc, ctxt1);
             opj_mqc_decode_macro(&mut v, mqc);
             if v == 0 {
                 return;
             }
         }
-        let mut lu = opj_t1_getctxtno_sc_or_spb_index(flags, flagsp[-1], flagsp[1], ci);
-        opj_t1_setcurctx(mqc, opj_t1_getctxno_sc(lu));
+        let mut lu = sign_coding_ctx_index(flags, flagsp[-1], flagsp[1], ci);
+        set_curctx(mqc, sign_coding_ctx(lu));
         opj_mqc_decode_macro(&mut v, mqc);
-        v ^= opj_t1_getspb(lu) as u32;
+        v ^= sign_prediction_bit(lu) as u32;
         *datap.offset(ci.wrapping_mul(data_stride) as isize) =
             if v != 0 { -oneplushalf } else { oneplushalf };
         opj_t1_update_flags_macro(flagsp, ci, v, flags_stride, vsc);
@@ -1452,18 +1309,18 @@ fn opj_t1_enc_clnpass(
                     if agg != 0 {
                         runlen = 0;
                         while runlen < 4 {
-                            if (opj_smr_abs(*datap) & one) != 0 {
+                            if (smr_abs(*datap) & one) != 0 {
                                 break;
                             }
                             runlen = runlen.wrapping_add(1);
                             datap += 1
                         }
-                        opj_t1_setcurctx(mqc, T1_CTXNO_AGG);
+                        set_curctx(mqc, T1_CTXNO_AGG);
                         opj_mqc_encode_macro(mqc, (runlen != 4) as u32);
                         if runlen == 4 {
                             break;
                         }
-                        opj_t1_setcurctx(mqc, T1_CTXNO_UNI);
+                        set_curctx(mqc, T1_CTXNO_UNI);
                         opj_mqc_encode_macro(mqc, runlen >> 1);
                         opj_mqc_encode_macro(mqc, runlen & 1);
                     } else {
@@ -1527,9 +1384,9 @@ fn opj_t1_dec_clnpass_internal(
     let mut j = 0;
     let mut k = 0;
     let mut data = t1.data_offset(0);
-    let mqc = &mut t1.mqc;
-    let mut flagsp = t1.flags.offset(flags_stride as isize + 1);
     let l_w = w;
+    let mut flagsp = t1.flags_ptr_at(flags_stride as usize + 1);
+    let mqc = &mut t1.mqc;
     let mut v = 0u32;
     one = 1 << bpno;
     half = one >> 1;
@@ -1541,12 +1398,12 @@ fn opj_t1_dec_clnpass_internal(
         while i < l_w {
             if *flagsp == 0 {
                 let mut partial = true;
-                opj_t1_setcurctx(mqc, T1_CTXNO_AGG);
+                set_curctx(mqc, T1_CTXNO_AGG);
                 opj_mqc_decode_macro(&mut v, mqc);
                 if v == 0 {
                     // continue;
                 } else {
-                    opj_t1_setcurctx(mqc, T1_CTXNO_UNI);
+                    set_curctx(mqc, T1_CTXNO_UNI);
                     opj_mqc_decode_macro(&mut runlen, mqc);
                     opj_mqc_decode_macro(&mut v, mqc);
                     runlen = (runlen << 1) | v;
@@ -1709,7 +1566,7 @@ fn opj_t1_dec_clnpass_check_segsym(mut t1: &mut opj_t1_t, mut cblksty: OPJ_INT32
         let mqc = &mut t1.mqc;
         let mut v = 0;
         let mut v2 = 0;
-        opj_t1_setcurctx(mqc, T1_CTXNO_UNI);
+        set_curctx(mqc, T1_CTXNO_UNI);
         opj_mqc_decode_macro(&mut v, mqc);
         opj_mqc_decode_macro(&mut v2, mqc);
         v = (v << 1) | v2;
@@ -1756,103 +1613,21 @@ fn opj_t1_dec_clnpass(mut t1: &mut opj_t1_t, mut bpno: OPJ_INT32, mut cblksty: O
     opj_t1_dec_clnpass_check_segsym(t1, cblksty);
 }
 
-fn opj_t1_getwmsedec(
-    mut nmsedec: OPJ_INT32,
-    mut compno: OPJ_UINT32,
-    mut level: OPJ_UINT32,
-    mut orient: OPJ_UINT32,
-    mut bpno: OPJ_INT32,
-    mut qmfbid: OPJ_UINT32,
-    mut stepsize: OPJ_FLOAT64,
-    mut _numcomps: OPJ_UINT32,
-    mut mct_norms: *const OPJ_FLOAT64,
-    mut mct_numcomps: OPJ_UINT32,
-) -> OPJ_FLOAT64 {
-    let mut w1 = 1.0;
-    let mut w2 = 0.0;
-    let mut wmsedec = 0.0;
-    unsafe {
-        if !mct_norms.is_null() && compno < mct_numcomps {
-            w1 = *mct_norms.offset(compno as isize)
-        }
-    }
-    if qmfbid == 1 {
-        w2 = opj_dwt_getnorm(level, orient)
-    } else {
-        /* if (qmfbid == 0) */
-        let log2_gain = if orient == 0 {
-            0
-        } else if orient == 3 {
-            2
-        } else {
-            1
-        };
-        w2 = opj_dwt_getnorm_real(level, orient);
-        /* Not sure this is right. But preserves past behaviour */
-        stepsize /= (1 << log2_gain) as f64;
-    }
-    wmsedec = w1 * w2 * stepsize * (1 << bpno) as f64;
-    wmsedec *= wmsedec * nmsedec as f64 / 8192.0f64;
-    wmsedec
-}
-
 fn opj_t1_allocate_buffers(
     mut t1: &mut opj_t1_t,
     mut w: OPJ_UINT32,
     mut h: OPJ_UINT32,
 ) -> OPJ_BOOL {
-    unsafe {
-        let mut flagssize: OPJ_UINT32 = 0;
-        let mut flags_stride: OPJ_UINT32 = 0;
-        /* No risk of overflow. Prior checks ensure those assert are met */
-        /* They are per the specification */
-
-        assert!(w <= 1024);
-        assert!(h <= 1024);
-        assert!(w.wrapping_mul(h) <= 4096);
-        /* encoder uses tile buffer, so no need to allocate */
-        let datasize = w.wrapping_mul(h);
-        t1.data.resize(datasize as usize);
-        flags_stride = w.wrapping_add(2u32);
-        flagssize = h.wrapping_add(3u32).wrapping_div(4u32).wrapping_add(2u32);
-        flagssize = (flagssize as core::ffi::c_uint).wrapping_mul(flags_stride);
-        let mut flags_height = h.wrapping_add(3u32).wrapping_div(4u32);
-        t1.flags.resize(flagssize as usize);
-        let p = t1.flags.as_mut_ptr().offset(0);
-        for x in 0..flags_stride as isize {
-            /* magic value to hopefully stop any passes being interested in this entry */
-            *p.offset(x) = T1_PI_0 | T1_PI_1 | T1_PI_2 | T1_PI_3;
-        }
-        let p = t1
-            .flags
-            .as_mut_ptr()
-            .offset(flags_height.wrapping_add(1).wrapping_mul(flags_stride) as isize);
-        for x in 0..flags_stride as isize {
-            /* magic value to hopefully stop any passes being interested in this entry */
-            *p.offset(x) = T1_PI_0 | T1_PI_1 | T1_PI_2 | T1_PI_3;
-        }
-        if h % 4 != 0 {
-            let p = t1
-                .flags
-                .as_mut_ptr()
-                .offset(flags_height.wrapping_mul(flags_stride) as isize);
-            let v = if h % 4 == 1 {
-                T1_PI_1 | T1_PI_2 | T1_PI_3
-            } else if h % 4 == 2 {
-                T1_PI_2 | T1_PI_3
-            } else if h % 4 == 3 {
-                T1_PI_3
-            } else {
-                0
-            };
-            for x in 0..flags_stride as isize {
-                *p.offset(x) = v;
-            }
-        }
-        t1.w = w;
-        t1.h = h;
-        1i32
-    }
+    assert!(w <= 1024);
+    assert!(h <= 1024);
+    assert!(w.wrapping_mul(h) <= 4096);
+    let datasize = w.wrapping_mul(h);
+    t1.scratch.coeffs.resize(datasize as usize, 0);
+    t1.scratch.flags.reset(w, h);
+    t1.w = w;
+    t1.h = h;
+    t1.datasize = datasize;
+    1i32
 }
 
 /* ----------------------------------------------------------------------- */
@@ -1924,12 +1699,11 @@ fn opj_t1_clbl_decode_processor(mut user_data: *mut core::ffi::c_void) {
             return;
         }
 
-        // Use thread local t1 instance.
-        T1.with(|l_t1| {
-      let mut ref_t1 = l_t1.borrow_mut();
-      let t1 = ref_t1.deref_mut();
+        let mut t1_state = Tier1Coder::new();
+        {
+            let t1 = &mut t1_state;
 
-      t1.mustuse_cblkdatabuffer = (*job).mustuse_cblkdatabuffer;
+            t1.mustuse_cblkdatabuffer = (*job).mustuse_cblkdatabuffer;
       if (*tccp).cblksty & J2K_CCP_CBLKSTY_HT != 0 {
         if 0i32
           == opj_t1_ht_decode_cblk(
@@ -1980,7 +1754,7 @@ fn opj_t1_clbl_decode_processor(mut user_data: *mut core::ffi::c_void) {
       datap = if !(*cblk).decoded_data.is_null() {
         (*cblk).decoded_data
       } else {
-        t1.data.as_mut_ptr()
+        t1.coeffs_mut_ptr()
       };
       cblk_w = t1.w;
       cblk_h = t1.h;
@@ -2115,8 +1889,8 @@ fn opj_t1_clbl_decode_processor(mut user_data: *mut core::ffi::c_void) {
           j += 1
         }
       }
-      drop(Box::from_raw(job));
-    })
+            drop(Box::from_raw(job));
+        }
     }
 }
 
@@ -2474,10 +2248,9 @@ fn opj_t1_cblk_encode_processor(mut user_data: *mut core::ffi::c_void) {
             return;
         }
 
-        // Use thread local t1 instance.
-        T1.with(|l_t1| {
-            let mut ref_t1 = l_t1.borrow_mut();
-            let t1 = ref_t1.deref_mut();
+        let mut t1_state = Tier1Coder::new();
+        {
+            let t1 = &mut t1_state;
 
             if (*band).bandno & 1 != 0 {
                 let mut pres: *mut opj_tcd_resolution_t =
@@ -2510,7 +2283,7 @@ fn opj_t1_cblk_encode_processor(mut user_data: *mut core::ffi::c_void) {
             ) as *mut OPJ_INT32;
             if (*tccp).qmfbid == 1 {
                 let mut tiledp_u = tiledp as *mut OPJ_UINT32;
-                let mut t1data = t1.data.as_mut_ptr() as *mut OPJ_UINT32;
+                let mut t1data = t1.coeffs_mut_ptr() as *mut OPJ_UINT32;
                 /* Do multiplication on unsigned type, even if the
                  * underlying type is signed, to avoid potential
                  * int overflow on large value (the output will be
@@ -2626,7 +2399,7 @@ fn opj_t1_cblk_encode_processor(mut user_data: *mut core::ffi::c_void) {
             );
             (*(*job).tile).distotile += cumwmsedec;
             drop(Box::from_raw(job));
-        })
+        }
     }
 }
 
@@ -2763,7 +2536,7 @@ fn opj_t1_encode_cblk(
         let mut tempwmsedec: OPJ_FLOAT64 = 0.;
         t1.mqc.lut_ctxno_zc_orient = &lut_ctxno_zc[orient as usize];
         max = 0i32;
-        let mut datap = t1.data.as_mut_ptr();
+        let mut datap = t1.coeffs_mut_ptr();
         j = 0 as OPJ_UINT32;
         while j < t1.h {
             let w = t1.w;
@@ -2853,7 +2626,7 @@ fn opj_t1_encode_cblk(
                 _ => {}
             }
 
-            tempwmsedec = opj_t1_getwmsedec(
+            tempwmsedec = weighted_mse_decrement(
                 nmsedec,
                 compno,
                 level,

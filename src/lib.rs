@@ -145,7 +145,7 @@ mod mct;
 mod mqc;
 mod pi;
 mod sparse_array;
-mod t1;
+mod tier1;
 mod t1_ht_luts;
 mod t1_luts;
 mod t2;
