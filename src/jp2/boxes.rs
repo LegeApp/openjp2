@@ -3,6 +3,7 @@ use std::io::{Read, Write};
 
 use super::*;
 use super::color::{opj_jp2_read_cdef, opj_jp2_read_cmap, opj_jp2_read_colr, opj_jp2_read_pclr};
+use super::header::{opj_jp2_read_bpcc, opj_jp2_read_ihdr};
 
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Jp2BoxHeader {
