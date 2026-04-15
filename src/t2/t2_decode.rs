@@ -1,13 +1,13 @@
 use super::packet_len::*;
 use super::t2_types::*;
-use crate::bio::*;
+use crate::coders::bio::*;
 use crate::event::*;
 use crate::foundation::math::*;
 use crate::openjpeg::*;
 use crate::pi::PacketCoord;
 use crate::pi::PiIterators;
 use crate::tcd::*;
-use crate::tgt::*;
+use crate::coders::tgt::*;
 
 use alloc::vec::Vec;
 

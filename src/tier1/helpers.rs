@@ -1,7 +1,7 @@
 //! Tier-1 bitplane helpers (pure, no C names in public surface of this module).
 
 use crate::foundation::consts::*;
-use crate::mqc::*;
+use crate::coders::mqc::*;
 use crate::openjpeg::*;
 use crate::t1_luts::*;
 

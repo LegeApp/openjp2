@@ -1,6 +1,10 @@
-use super::bio::*;
+use crate::coders::bio::*;
 use crate::event::*;
 use crate::openjpeg::*;
+
+extern "C" {
+    fn memset(_: *mut core::ffi::c_void, _: core::ffi::c_int, _: usize) -> *mut core::ffi::c_void;
+}
 
 /*
  * The copyright in this software is being made available under the 2-clauses
@@ -268,7 +272,7 @@ pub(crate) fn opj_tgt_init(
     }
 }
 
-pub(crate) fn opj_tgt_destroy(p_tree: *mut opj_tgt_tree_t) {
+pub(crate) fn opj_tgt_destroy(mut p_tree: *mut opj_tgt_tree_t) {
     unsafe {
         if p_tree.is_null() {
             return;
@@ -283,7 +287,7 @@ pub(crate) fn opj_tgt_destroy(p_tree: *mut opj_tgt_tree_t) {
     }
 }
 
-pub(crate) fn opj_tgt_reset(p_tree: *mut opj_tgt_tree_t) {
+pub(crate) fn opj_tgt_reset(mut p_tree: *mut opj_tgt_tree_t) {
     unsafe {
         let mut i: OPJ_UINT32 = 0;
         let mut l_current_node = std::ptr::null_mut::<opj_tgt_node_t>();
@@ -314,20 +318,22 @@ pub(crate) fn opj_tgt_setvalue(tree: *mut opj_tgt_tree_t, leafno: OPJ_UINT32, va
 }
 
 pub(crate) fn opj_tgt_encode(
-    bio: &mut opj_bio,
+    bio: *mut opj_bio_t,
     tree: *mut opj_tgt_tree_t,
     leafno: OPJ_UINT32,
     threshold: OPJ_INT32,
 ) {
     unsafe {
         let mut stk: [*mut opj_tgt_node_t; 31] = [std::ptr::null_mut::<opj_tgt_node_t>(); 31];
-        let mut depth: usize = 0;
-        let mut node: *mut opj_tgt_node_t;
+        let mut stkptr = std::ptr::null_mut::<*mut opj_tgt_node_t>();
+        let mut node = std::ptr::null_mut::<opj_tgt_node_t>();
         let mut low: OPJ_INT32 = 0;
+        stkptr = stk.as_mut_ptr();
         node = &mut *(*tree).nodes.offset(leafno as isize) as *mut opj_tgt_node_t;
         while !(*node).parent.is_null() {
-            stk[depth] = node;
-            depth += 1;
+            let fresh0 = stkptr;
+            stkptr = stkptr.offset(1);
+            *fresh0 = node;
             node = (*node).parent
         }
         low = 0i32;
@@ -340,40 +346,42 @@ pub(crate) fn opj_tgt_encode(
             while low < threshold {
                 if low >= (*node).value {
                     if (*node).known == 0 {
-                        bio.putbit(1);
+                        opj_bio_putbit(bio, 1);
                         (*node).known = 1 as OPJ_UINT32
                     }
                     break;
                 } else {
-                    bio.putbit(0);
+                    opj_bio_putbit(bio, 0);
                     low += 1
                 }
             }
             (*node).low = low;
-            if depth == 0 {
+            if stkptr == stk.as_mut_ptr() {
                 break;
             }
-            depth -= 1;
-            node = stk[depth]
+            stkptr = stkptr.offset(-1);
+            node = *stkptr
         }
     }
 }
 
 pub(crate) fn opj_tgt_decode(
-    bio: &mut opj_bio,
+    bio: *mut opj_bio_t,
     tree: *mut opj_tgt_tree_t,
     leafno: OPJ_UINT32,
     threshold: OPJ_INT32,
 ) -> OPJ_UINT32 {
     unsafe {
         let mut stk: [*mut opj_tgt_node_t; 31] = [std::ptr::null_mut::<opj_tgt_node_t>(); 31];
-        let mut depth: usize = 0;
-        let mut node: *mut opj_tgt_node_t;
+        let mut stkptr = std::ptr::null_mut::<*mut opj_tgt_node_t>();
+        let mut node = std::ptr::null_mut::<opj_tgt_node_t>();
         let mut low: OPJ_INT32 = 0;
+        stkptr = stk.as_mut_ptr();
         node = &mut *(*tree).nodes.offset(leafno as isize) as *mut opj_tgt_node_t;
         while !(*node).parent.is_null() {
-            stk[depth] = node;
-            depth += 1;
+            let fresh1 = stkptr;
+            stkptr = stkptr.offset(1);
+            *fresh1 = node;
             node = (*node).parent
         }
         low = 0i32;
@@ -384,18 +392,18 @@ pub(crate) fn opj_tgt_decode(
                 low = (*node).low
             }
             while low < threshold && low < (*node).value {
-                if bio.read(1) != 0 {
+                if opj_bio_read(bio, 1 as OPJ_UINT32) != 0 {
                     (*node).value = low
                 } else {
                     low += 1
                 }
             }
             (*node).low = low;
-            if depth == 0 {
+            if stkptr == stk.as_mut_ptr() {
                 break;
             }
-            depth -= 1;
-            node = stk[depth]
+            stkptr = stkptr.offset(-1);
+            node = *stkptr
         }
         (if (*node).value < threshold {
             1i32

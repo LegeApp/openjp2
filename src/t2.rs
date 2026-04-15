@@ -1,10 +1,10 @@
-use super::bio::*;
+use crate::coders::bio::*;
 use super::event::*;
 use crate::foundation::math::*;
 use super::openjpeg::*;
 use super::pi::*;
 use super::tcd::*;
-use super::tgt::*;
+use crate::coders::tgt::*;
 
 use super::malloc::*;
 

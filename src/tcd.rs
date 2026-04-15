@@ -7,7 +7,7 @@ use super::openjpeg::*;
 use super::pi::*;
 use super::tier1::*;
 use super::t2::*;
-use super::tgt::*;
+use crate::coders::tgt::*;
 #[cfg(feature = "profiler")]
 use crate::foundation::profiler::*;
 

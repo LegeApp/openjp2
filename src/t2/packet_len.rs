@@ -1,4 +1,4 @@
-use crate::bio::*;
+use crate::coders::bio::*;
 use crate::openjpeg::*;
 
 /// Write a comma code (unary: n ones followed by a zero).

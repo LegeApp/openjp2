@@ -134,7 +134,7 @@ pub fn detect_format_from_file<P: AsRef<std::path::Path>>(path: P) -> Result<J2K
     Ok(magic_format)
 }
 
-mod bio;
+mod coders;
 mod cio;
 mod codec;
 mod dwt;
@@ -143,11 +143,9 @@ mod j2k;
 mod jp2;
 mod malloc;
 mod mct;
-mod mqc;
 mod pi;
 mod tier1;
 mod t1_ht_luts;
 mod t1_luts;
 mod t2;
 mod tcd;
-mod tgt;

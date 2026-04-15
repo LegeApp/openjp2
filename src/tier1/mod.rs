@@ -6,7 +6,7 @@ use crate::foundation::consts::*;
 use crate::event::*;
 use crate::ht_dec::*;
 use crate::foundation::math::*;
-use crate::mqc::*;
+use crate::coders::mqc::*;
 use crate::openjpeg::*;
 use crate::t1_luts::*;
 use crate::tcd::*;
