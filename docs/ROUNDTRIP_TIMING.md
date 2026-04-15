@@ -97,3 +97,75 @@ Change vs previous: Decode fixture -11.84%, re-encode +7.91%, decode round-trip 
 | **Total** | 121.034 ms |
 
 Change vs previous: Decode fixture -2.55%, re-encode -6.67%, decode round-trip -5.96%, total -5.28%.
+
+<!-- roundtrip-timing-sig:33.507|47.149|36.079|116.735|0b13245b06dc -->
+
+### Snapshot: 2026-04-15 14:41:52 -07:00
+
+| Field | Value |
+|-------|-------|
+| **Git commit** | `0b13245b06dc` |
+| **Commit date (author)** | `2026-04-15 14:20:48 -0700` |
+| **Recorded at (system time)** | `2026-04-15 14:41:52 -07:00` |
+| **Test** | `encode_decode_roundtrip` |
+| **Fixture** | `tests/test2.jp2` (see `tests/README.md`) |
+| **Decode fixture** | 33.507 ms |
+| **Re-encode** | 47.149 ms |
+| **Decode round-trip** | 36.079 ms |
+| **Total** | 116.735 ms |
+
+Change vs previous: Decode fixture -6.22%, re-encode -4.93%, decode round-trip +1.03%, total -3.55%.
+
+<!-- roundtrip-timing-sig:32.979|48.234|32.370|113.583|0b13245b06dc -->
+
+### Snapshot: 2026-04-15 14:54:43 -07:00
+
+| Field | Value |
+|-------|-------|
+| **Git commit** | `0b13245b06dc` |
+| **Commit date (author)** | `2026-04-15 14:20:48 -0700` |
+| **Recorded at (system time)** | `2026-04-15 14:54:43 -07:00` |
+| **Test** | `encode_decode_roundtrip` |
+| **Fixture** | `tests/test2.jp2` (see `tests/README.md`) |
+| **Decode fixture** | 32.979 ms |
+| **Re-encode** | 48.234 ms |
+| **Decode round-trip** | 32.370 ms |
+| **Total** | 113.583 ms |
+
+Change vs previous: Decode fixture -1.58%, re-encode +2.30%, decode round-trip -10.28%, total -2.70%.
+
+<!-- roundtrip-timing-sig:32.437|47.016|34.361|113.814|0b13245b06dc -->
+
+### Snapshot: 2026-04-15 14:58:09 -07:00
+
+| Field | Value |
+|-------|-------|
+| **Git commit** | `0b13245b06dc` |
+| **Commit date (author)** | `2026-04-15 14:20:48 -0700` |
+| **Recorded at (system time)** | `2026-04-15 14:58:09 -07:00` |
+| **Test** | `encode_decode_roundtrip` |
+| **Fixture** | `tests/test2.jp2` (see `tests/README.md`) |
+| **Decode fixture** | 32.437 ms |
+| **Re-encode** | 47.016 ms |
+| **Decode round-trip** | 34.361 ms |
+| **Total** | 113.814 ms |
+
+Change vs previous: Decode fixture -1.64%, re-encode -2.53%, decode round-trip +6.15%, total +0.20%.
+
+<!-- roundtrip-timing-sig:32.580|47.384|34.878|114.842|0b13245b06dc -->
+
+### Snapshot: 2026-04-15 14:58:57 -07:00
+
+| Field | Value |
+|-------|-------|
+| **Git commit** | `0b13245b06dc` |
+| **Commit date (author)** | `2026-04-15 14:20:48 -0700` |
+| **Recorded at (system time)** | `2026-04-15 14:58:57 -07:00` |
+| **Test** | `encode_decode_roundtrip` |
+| **Fixture** | `tests/test2.jp2` (see `tests/README.md`) |
+| **Decode fixture** | 32.580 ms |
+| **Re-encode** | 47.384 ms |
+| **Decode round-trip** | 34.878 ms |
+| **Total** | 114.842 ms |
+
+Change vs previous: Decode fixture +0.44%, re-encode +0.78%, decode round-trip +1.51%, total +0.90%.

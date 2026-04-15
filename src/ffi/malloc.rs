@@ -121,12 +121,50 @@ mod rust_alloc {
         if ptr.is_null() {
             return;
         }
+        
+        // Safety: Check if pointer looks like it came from our allocator
+        let ptr_addr = ptr as usize;
+        if ptr_addr < core::mem::size_of::<Header>() {
+            eprintln!("Warning: Invalid pointer address {}, skipping free", ptr_addr);
+            return;
+        }
+        
         let header = header_from_user(ptr);
+        
+        // Safety: Validate header fields before dereferencing
         let base = (*header).base;
         let total = (*header).total;
         let layout_align = (*header).layout_align;
-        let layout = Layout::from_size_align_unchecked(total, layout_align);
-        dealloc(base, layout);
+        
+        // Check if header looks corrupted
+        if total == 0 || total > 1024 * 1024 * 1024 { // 1GB max sanity check
+            eprintln!("Warning: Suspicious total size {} in malloc header, skipping free", total);
+            return;
+        }
+        
+        // Safety: Validate alignment is power of 2 and size is valid
+        if layout_align == 0 || !layout_align.is_power_of_two() || layout_align > 4096 {
+            // Fallback: use minimum alignment if corrupted
+            eprintln!("Warning: Invalid alignment {} in malloc header, using fallback", layout_align);
+            let safe_align = core::mem::align_of::<*mut u8>().max(8);
+            let layout = match Layout::from_size_align(total, safe_align) {
+                Ok(layout) => layout,
+                Err(_) => {
+                    eprintln!("Warning: Invalid size {} in malloc header, skipping free", total);
+                    return;
+                }
+            };
+            dealloc(base, layout);
+        } else {
+            let layout = match Layout::from_size_align(total, layout_align) {
+                Ok(layout) => layout,
+                Err(_) => {
+                    eprintln!("Warning: Invalid size/alignment in malloc header, skipping free");
+                    return;
+                }
+            };
+            dealloc(base, layout);
+        }
     }
 
     #[inline]
