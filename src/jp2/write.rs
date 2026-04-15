@@ -35,7 +35,7 @@ fn opj_jp2_setup_end_header_writing(
     list: &mut opj_jp2_proc_list_t,
     _p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
-    list.add(opj_jp2_write_jp2c);
+    list.add(container::opj_jp2_write_jp2c);
     /* DEVELOPER CORNER, add your custom procedures */
     1i32
 }
@@ -148,9 +148,9 @@ fn opj_jp2_setup_header_writing(
     list: &mut opj_jp2_proc_list_t,
     _p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
-    list.add(opj_jp2_write_jp);
-    list.add(opj_jp2_write_ftyp);
-    list.add(opj_jp2_write_jp2h);
+    list.add(container::opj_jp2_write_jp);
+    list.add(container::opj_jp2_write_ftyp);
+    list.add(container::opj_jp2_write_jp2h);
     if jp2.jpip_on != 0 {
         list.add(opj_jpip_skip_iptr);
     }
