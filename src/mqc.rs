@@ -1,4 +1,4 @@
-use super::consts::*;
+use crate::foundation::consts::*;
 use super::openjpeg::*;
 use super::t1_luts::*;
 

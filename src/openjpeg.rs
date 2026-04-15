@@ -32,7 +32,7 @@
  */
 
 pub use crate::c_api_types::*;
-pub use crate::consts::opj::*;
+pub use crate::foundation::consts::opj::*;
 pub use crate::image::{opj_image_create, opj_image_destroy, opj_image_tile_create};
 
 use crate::j2k::*;

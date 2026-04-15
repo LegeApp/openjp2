@@ -34,12 +34,12 @@ use super::j2k::*;
 use super::jp2::*;
 
 use super::c_api_types::*;
-use super::consts::*;
+use crate::foundation::consts::*;
 use super::types::*;
 
 use super::event::*;
 #[cfg(feature = "profiler")]
-use crate::profiler::{Section, Span};
+use crate::foundation::profiler::{Section, Span};
 
 #[cfg(feature = "file-io")]
 use ::libc::FILE;

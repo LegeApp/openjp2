@@ -29,7 +29,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-use super::math::*;
+use crate::foundation::math::*;
 use super::openjpeg::*;
 
 impl Default for opj_image_comp {

@@ -2,10 +2,10 @@ mod flags;
 mod helpers;
 mod metrics;
 
-use crate::consts::*;
+use crate::foundation::consts::*;
 use crate::event::*;
 use crate::ht_dec::*;
-use crate::math::*;
+use crate::foundation::math::*;
 use crate::mqc::*;
 use crate::openjpeg::*;
 use crate::t1_luts::*;

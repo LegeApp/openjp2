@@ -1,7 +1,7 @@
 use super::openjpeg::*;
 
 #[cfg(feature = "profiler")]
-use crate::profiler::{Section, Span};
+use crate::foundation::profiler::{Section, Span};
 
 extern "C" {
     fn sqrt(_: core::ffi::c_double) -> core::ffi::c_double;

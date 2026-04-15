@@ -1,6 +1,6 @@
 use super::bio::*;
 use super::event::*;
-use super::math::*;
+use crate::foundation::math::*;
 use super::openjpeg::*;
 use super::pi::*;
 use super::tcd::*;

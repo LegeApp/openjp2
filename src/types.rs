@@ -250,7 +250,7 @@ pub(crate) type opj_stream_private_t = Stream;
 
 pub(crate) type opj_jp2_proc =
     fn(_: &mut opj_jp2, _: &mut Stream, _: &mut opj_event_mgr) -> OPJ_BOOL;
-pub(crate) type opj_jp2_proc_list_t = super::function_list::ProcedureList<opj_jp2_proc>;
+pub(crate) type opj_jp2_proc_list_t = crate::foundation::function_list::ProcedureList<opj_jp2_proc>;
 
 #[derive(Clone)]
 pub(crate) struct opj_jp2 {
@@ -434,7 +434,7 @@ pub(crate) struct opj_jp2_comps {
 
 pub(crate) type opj_j2k_proc =
     fn(_: &mut opj_j2k, _: &mut Stream, _: &mut opj_event_mgr) -> OPJ_BOOL;
-pub(crate) type opj_j2k_proc_list_t = super::function_list::ProcedureList<opj_j2k_proc>;
+pub(crate) type opj_j2k_proc_list_t = crate::foundation::function_list::ProcedureList<opj_j2k_proc>;
 
 #[derive(Clone)]
 pub(crate) struct opj_j2k {

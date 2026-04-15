@@ -1,7 +1,7 @@
-use super::consts::*;
+use crate::foundation::consts::*;
 use super::dwt::*;
 use super::event::*;
-use super::math::*;
+use crate::foundation::math::*;
 use super::mct::*;
 use super::openjpeg::*;
 use super::pi::*;
@@ -9,7 +9,7 @@ use super::tier1::*;
 use super::t2::*;
 use super::tgt::*;
 #[cfg(feature = "profiler")]
-use crate::profiler::*;
+use crate::foundation::profiler::*;
 
 use super::malloc::*;
 

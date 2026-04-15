@@ -1,6 +1,6 @@
-use super::math::*;
+use crate::foundation::math::*;
 use super::openjpeg::*;
-use super::sparse_array::*;
+use crate::numeric::sparse_array::*;
 
 use super::malloc::*;
 

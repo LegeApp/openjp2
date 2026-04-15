@@ -1,10 +1,10 @@
 use super::cio::*;
-use super::consts::*;
+use crate::foundation::consts::*;
 use super::dwt::*;
 use super::event::*;
 use super::image::*;
-use super::invert::*;
-use super::math::*;
+use crate::numeric::invert::*;
+use crate::foundation::math::*;
 use super::mct::*;
 use super::openjpeg::*;
 use super::pi::*;

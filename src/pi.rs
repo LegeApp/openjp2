@@ -1,6 +1,6 @@
 use super::event::*;
 use super::j2k::*;
-use super::math::*;
+use crate::foundation::math::*;
 use super::openjpeg::*;
 
 pub type T2_MODE = core::ffi::c_uint;

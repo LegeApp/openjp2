@@ -1,4 +1,4 @@
-pub use super::consts::event::*;
+pub use crate::foundation::consts::event::*;
 use super::openjpeg::*;
 
 /*

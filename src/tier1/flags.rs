@@ -1,6 +1,6 @@
 //! Packed significance / visit flags for Tier-1 (one `u32` per four vertical samples).
 
-use crate::consts::*;
+use crate::foundation::consts::*;
 use crate::openjpeg::*;
 
 #[derive(Default)]

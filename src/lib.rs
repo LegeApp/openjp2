@@ -19,7 +19,8 @@ extern crate std as alloc;
 extern crate libc;
 
 pub mod c_api_types;
-pub mod consts;
+pub mod foundation;
+pub mod numeric;
 mod types;
 
 #[macro_use]
@@ -33,9 +34,12 @@ mod fprintf;
 pub mod encode;
 pub mod image;
 pub mod openjpeg;
-#[cfg(feature = "profiler")]
-pub mod profiler;
 pub mod stream;
+
+// Re-export foundation modules at crate root for backward compatibility
+pub use foundation::consts;
+#[cfg(feature = "profiler")]
+pub use foundation::profiler;
 
 // Export safe API
 pub use c_api_types::*;
@@ -134,17 +138,13 @@ mod bio;
 mod cio;
 mod codec;
 mod dwt;
-mod function_list;
 mod ht_dec;
-mod invert;
 mod j2k;
 mod jp2;
 mod malloc;
-mod math;
 mod mct;
 mod mqc;
 mod pi;
-mod sparse_array;
 mod tier1;
 mod t1_ht_luts;
 mod t1_luts;

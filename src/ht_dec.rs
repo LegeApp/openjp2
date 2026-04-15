@@ -4,7 +4,7 @@ use super::tier1::*;
 use super::t1_ht_luts::*;
 
 #[cfg(feature = "profiler")]
-use crate::profiler::{Section, Span};
+use crate::foundation::profiler::{Section, Span};
 
 extern "C" {
     fn memcpy(

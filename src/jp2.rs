@@ -2,13 +2,13 @@ use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 
-use super::consts::*;
+use crate::foundation::consts::*;
 use super::event::*;
 use super::j2k::*;
 use super::openjpeg::*;
 use super::stream::*;
 #[cfg(feature = "profiler")]
-use crate::profiler::*;
+use crate::foundation::profiler::*;
 
 pub type C2RustUnnamed_2 = core::ffi::c_uint;
 pub const JP2_STATE_UNKNOWN: C2RustUnnamed_2 = 2147483647;

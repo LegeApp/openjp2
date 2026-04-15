@@ -2,7 +2,7 @@ use super::packet_len::*;
 use super::t2_types::*;
 use crate::bio::*;
 use crate::event::*;
-use crate::math::*;
+use crate::foundation::math::*;
 use crate::openjpeg::*;
 use crate::pi::PacketCoord;
 use crate::pi::PiIterators;
