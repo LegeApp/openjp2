@@ -1,11 +1,11 @@
 //! Tile initialization and geometry (`opj_tcd_init_tile`).
 
-use crate::consts::*;
+use crate::foundation::consts::*;
 use crate::event::*;
 use crate::malloc::*;
-use crate::math::*;
+use crate::foundation::math::*;
 use crate::openjpeg::*;
-use crate::tgt::*;
+use crate::coders::tgt::*;
 
 extern "C" {
     fn memset(_: *mut core::ffi::c_void, _: core::ffi::c_int, _: usize) -> *mut core::ffi::c_void;

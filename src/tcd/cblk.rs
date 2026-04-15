@@ -103,16 +103,13 @@ pub(super) fn opj_tcd_code_block_dec_allocate(
 ) -> OPJ_BOOL {
     unsafe {
         if (*p_code_block).segs.is_null() {
-            let cap = 10usize;
-            let mut v: Vec<opj_tcd_seg_t> =
-                (0..cap).map(|_| core::mem::zeroed::<opj_tcd_seg_t>()).collect();
-            v.shrink_to_fit();
-            let n = v.len();
-            debug_assert_eq!(n, v.capacity());
-            let p = v.as_mut_ptr();
-            core::mem::forget(v);
-            (*p_code_block).segs = p;
-            (*p_code_block).m_current_max_segs = n as OPJ_UINT32;
+            (*p_code_block).segs =
+                opj_calloc(10i32 as size_t, core::mem::size_of::<opj_tcd_seg_t>())
+                    as *mut opj_tcd_seg_t;
+            if (*p_code_block).segs.is_null() {
+                return 0i32;
+            }
+            (*p_code_block).m_current_max_segs = 10 as OPJ_UINT32;
         } else {
             /*fprintf(stderr, "Allocate %d elements of code_block->data\n", OPJ_J2K_DEFAULT_NB_SEGS * sizeof(opj_tcd_seg_t));*/
             /* sanitize */
@@ -233,18 +230,16 @@ pub(super) fn opj_tcd_code_block_dec_deallocate(mut p_precinct: *mut opj_tcd_pre
             cblkno = 0 as OPJ_UINT32;
             while cblkno < l_nb_code_blocks {
                 if !(*l_code_block).segs.is_null() {
-                    let cap = (*l_code_block).m_current_max_segs as usize;
-                    let p = (*l_code_block).segs;
+                    let p = (*l_code_block).segs as *mut core::ffi::c_void;
                     (*l_code_block).segs = std::ptr::null_mut::<opj_tcd_seg_t>();
                     (*l_code_block).m_current_max_segs = 0;
-                    drop(Vec::from_raw_parts(p, cap, cap));
+                    opj_free(p);
                 }
                 if !(*l_code_block).chunks.is_null() {
-                    let cap = (*l_code_block).numchunksalloc as usize;
-                    let p = (*l_code_block).chunks;
+                    let p = (*l_code_block).chunks as *mut core::ffi::c_void;
                     (*l_code_block).chunks = std::ptr::null_mut::<opj_tcd_seg_data_chunk_t>();
                     (*l_code_block).numchunksalloc = 0;
-                    drop(Vec::from_raw_parts(p, cap, cap));
+                    opj_free(p);
                 }
                 opj_aligned_free((*l_code_block).decoded_data as *mut core::ffi::c_void);
                 (*l_code_block).decoded_data = std::ptr::null_mut::<OPJ_INT32>();

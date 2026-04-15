@@ -1,4 +1,4 @@
-use crate::math::*;
+use crate::foundation::math::*;
 use crate::openjpeg::*;
 
 pub(crate) fn opj_tcd_is_band_empty(mut band: *mut opj_tcd_band_t) -> OPJ_BOOL {

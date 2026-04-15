@@ -1,16 +1,16 @@
 //! Decoder tile pipeline (T2 → T1 → DWT → MCT → DC shift) and output packing.
 
-use crate::consts::*;
+use crate::foundation::consts::*;
 use crate::dwt::*;
 use crate::event::*;
-use crate::math::*;
+use crate::foundation::math::*;
 use crate::mct::*;
 use crate::openjpeg::*;
 use crate::t2::*;
 use crate::tier1::*;
 
 #[cfg(feature = "profiler")]
-use crate::profiler::*;
+use crate::foundation::profiler::*;
 
 use super::cblk::opj_tcd_get_decoded_tile_size;
 use super::query::opj_tcd_is_whole_tilecomp_decoding;
