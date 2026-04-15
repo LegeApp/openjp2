@@ -102,18 +102,20 @@ impl opj_mqc {
     pub(crate) fn backup_extra(&mut self) {
         let len = self.backup.len();
         debug_assert!(!self.end.is_null());
-        // SAFETY: OpenJPEG MQ coder expects two extra bytes at `end` for padding.
         let extra = unsafe { core::slice::from_raw_parts_mut(self.end, len) };
-        self.backup.copy_from_slice(extra);
-        extra.fill(0xff);
+        // Backup extra bytes and replace with `0xff`
+        for idx in 0..len {
+            self.backup[idx] = extra[idx];
+            extra[idx] = 0xff;
+        }
     }
 
     pub(crate) fn restore_extra(&mut self) {
         let len = self.backup.len();
+        let backup = self.backup;
         debug_assert!(!self.end.is_null());
-        // SAFETY: OpenJPEG MQ coder expects two extra bytes at `end` for padding.
         let extra = unsafe { core::slice::from_raw_parts_mut(self.end, len) };
-        extra.copy_from_slice(&self.backup);
+        extra.copy_from_slice(&backup[..]);
     }
 }
 
