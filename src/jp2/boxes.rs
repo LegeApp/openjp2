@@ -2,6 +2,7 @@ use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use std::io::{Read, Write};
 
 use super::*;
+use super::color::{opj_jp2_read_cdef, opj_jp2_read_cmap, opj_jp2_read_colr, opj_jp2_read_pclr};
 
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Jp2BoxHeader {
