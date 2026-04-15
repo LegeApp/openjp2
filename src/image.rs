@@ -104,6 +104,14 @@ impl opj_image_comp {
         ptr
     }
 
+    pub fn has_data(&self) -> bool {
+        !self.data.is_null()
+    }
+
+    pub fn data_mut_ptr(&mut self) -> *mut OPJ_INT32 {
+        self.data
+    }
+
     pub fn set_data_ptr(&mut self, ptr: *mut OPJ_INT32) {
         if self.data == ptr {
             return;
