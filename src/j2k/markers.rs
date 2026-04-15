@@ -246,7 +246,7 @@ pub(super) fn opj_j2k_read_soc(
 ) -> OPJ_BOOL {
     let mut l_data: [OPJ_BYTE; 2] = [0; 2];
     // opj_stream_read_data still takes raw pointer (Stream API)
-    if unsafe { opj_stream_read_data(p_stream, l_data.as_mut_ptr(), 2, p_manager) } != 2 {
+    if opj_stream_read_data(p_stream, l_data.as_mut_ptr(), 2, p_manager) != 2 {
         return 0i32;
     }
     let l_marker = J2KMarker::from_buffer(l_data.as_mut_ptr());
@@ -1779,9 +1779,8 @@ pub(super) fn opj_j2k_get_specific_header_sizes(mut p_j2k: &mut opj_j2k) -> OPJ_
         let l_cp: *const opj_cp_t = &p_j2k.m_cp;
         let l_img: *const opj_image_t = p_j2k.private_image_ptr();
         for i in 0..l_nb_tiles {
-            l_max_packet_count = opj_uint_max(l_max_packet_count, unsafe {
-                opj_get_encoding_packet_count(l_img, l_cp, i)
-            });
+            l_max_packet_count =
+                opj_uint_max(l_max_packet_count, opj_get_encoding_packet_count(l_img, l_cp, i));
         }
         p_j2k.encoder().m_reserved_bytes_for_PLT =
             (6u32).wrapping_mul(opj_uint_ceildiv(l_max_packet_count, 16382u32));

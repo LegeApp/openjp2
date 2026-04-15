@@ -586,10 +586,10 @@ fn roundtrip_matching_original_params() {
     let mut total_diff = 0u64;
     let mut max_diff = 0i32;
     let mut diff_count = 0u64;
-    for (i, (ac, bc)) in ca.iter().zip(cb.iter()).enumerate() {
+    for (ac, bc) in ca.iter().zip(cb.iter()) {
         let da = ac.data().expect("comp data a");
         let db = bc.data().expect("comp data b");
-        for (j, (&a, &b)) in da.iter().zip(db.iter()).enumerate() {
+        for (&a, &b) in da.iter().zip(db.iter()) {
             let d = (a - b).abs();
             if d > 0 {
                 diff_count += 1;

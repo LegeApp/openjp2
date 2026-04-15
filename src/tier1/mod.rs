@@ -2418,7 +2418,7 @@ pub(crate) fn opj_t1_encode_cblks(
         let mut cblkno: OPJ_UINT32 = 0;
         (*tile).distotile = 0 as OPJ_FLOAT64;
         compno = 0 as OPJ_UINT32;
-        's_19: while compno < (*tile).numcomps {
+        while compno < (*tile).numcomps {
             let mut tilec: *mut opj_tcd_tilecomp_t =
                 &mut *(*tile).comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
             let mut tccp: *mut opj_tccp_t =

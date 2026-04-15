@@ -1,4 +1,6 @@
-use super::*;
+use super::{opj_j2k, ProgressionOrder};
+use crate::cio::opj_write_bytes;
+use crate::openjpeg::{OPJ_PROG_ORDER, OPJ_UINT32};
 
 /// Local Rust implementation of C `memcpy`. Replaces the former `extern "C"` import.
 /// All call sites are already inside `unsafe` blocks.
