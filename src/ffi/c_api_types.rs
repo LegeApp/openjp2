@@ -31,8 +31,8 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-pub use super::image::{opj_image, opj_image_t};
-use super::malloc::*;
+pub use crate::image::{opj_image, opj_image_t};
+use crate::malloc::*;
 
 pub type size_t = usize;
 

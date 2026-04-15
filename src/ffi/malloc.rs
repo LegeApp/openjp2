@@ -163,7 +163,7 @@ mod rust_alloc {
         new_ptr
     }
 
-    pub(super) unsafe fn opj_malloc(size: size_t) -> *mut core::ffi::c_void {
+    pub(crate) unsafe fn opj_malloc(size: size_t) -> *mut core::ffi::c_void {
         alloc_aligned(
             core::mem::size_of::<*mut core::ffi::c_void>(),
             size as usize,
@@ -171,7 +171,7 @@ mod rust_alloc {
         )
     }
 
-    pub(super) unsafe fn opj_calloc(num: size_t, size: size_t) -> *mut core::ffi::c_void {
+    pub(crate) unsafe fn opj_calloc(num: size_t, size: size_t) -> *mut core::ffi::c_void {
         if num == 0 || size == 0 {
             return std::ptr::null_mut();
         }
@@ -182,25 +182,25 @@ mod rust_alloc {
         )
     }
 
-    pub(super) unsafe fn opj_realloc(
+    pub(crate) unsafe fn opj_realloc(
         ptr: *mut core::ffi::c_void,
         new_size: size_t,
     ) -> *mut core::ffi::c_void {
         realloc_aligned(ptr, new_size as usize)
     }
 
-    pub(super) unsafe fn opj_free(ptr: *mut core::ffi::c_void) {
+    pub(crate) unsafe fn opj_free(ptr: *mut core::ffi::c_void) {
         free(ptr)
     }
 
-    pub(super) unsafe fn opj_aligned_alloc_n(
+    pub(crate) unsafe fn opj_aligned_alloc_n(
         alignment: size_t,
         size: size_t,
     ) -> *mut core::ffi::c_void {
         alloc_aligned(alignment as usize, size as usize, false)
     }
 
-    pub(super) unsafe fn opj_aligned_realloc_n(
+    pub(crate) unsafe fn opj_aligned_realloc_n(
         ptr: *mut core::ffi::c_void,
         alignment: size_t,
         new_size: size_t,
@@ -212,7 +212,7 @@ mod rust_alloc {
         realloc_aligned(ptr, new_size as usize)
     }
 
-    pub(super) unsafe fn opj_aligned_free(ptr: *mut core::ffi::c_void) {
+    pub(crate) unsafe fn opj_aligned_free(ptr: *mut core::ffi::c_void) {
         free(ptr)
     }
 }

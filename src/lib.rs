@@ -18,10 +18,10 @@ extern crate std as alloc;
 #[cfg(feature = "file-io")]
 extern crate libc;
 
-pub mod c_api_types;
 pub mod foundation;
 pub mod numeric;
 mod types;
+pub mod ffi;
 
 #[macro_use]
 mod event;
@@ -33,7 +33,6 @@ mod fprintf;
 // Public OpenJpeg interface.
 pub mod encode;
 pub mod image;
-pub mod openjpeg;
 pub mod stream;
 
 // Re-export foundation modules at crate root for backward compatibility
@@ -42,15 +41,20 @@ pub use foundation::consts;
 pub use foundation::profiler;
 
 // Export safe API
-pub use c_api_types::*;
+pub use ffi::c_api_types::*;
 pub use codec::Codec;
 pub use encode::{
     encode_rgb8_to_jp2_vec, encode_rgb8_to_jp2_with_settings, EncodePreset, EncodeQuality,
     EncodeRgb8Options, Rgb8EncodeSettings,
 };
 pub use image::{opj_image, opj_image_comptparm};
-pub use openjpeg::opj_image_comp_t;
+pub use ffi::openjpeg::opj_image_comp_t;
 pub use types::{ICCProfile, ICCProfileMut, ICCProfileRef, Stream};
+
+// Back-compat module paths (keep existing `crate::openjpeg`, `crate::c_api_types`, `crate::malloc`)
+pub use ffi::c_api_types;
+pub use ffi::openjpeg;
+pub(crate) use ffi::malloc;
 
 /// Magic bytes for JP2 RFC3745.
 pub const JP2_RFC3745_MAGIC: &'static [u8] = &[
@@ -141,7 +145,7 @@ mod dwt;
 mod ht_dec;
 mod j2k;
 mod jp2;
-mod malloc;
+// `malloc` is re-exported from `ffi` above for legacy paths.
 mod mct;
 mod pi;
 mod tier1;
