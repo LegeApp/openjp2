@@ -23,7 +23,7 @@ pub(crate) fn opj_jp2_end_compress(
         return 0i32;
     }
     /* write header */
-    opj_jp2_exec(jp2, &mut procedure_list, stream, p_manager)
+    state::opj_jp2_exec(jp2, &mut procedure_list, stream, p_manager)
 }
 
 /* *
@@ -88,7 +88,7 @@ pub(crate) fn opj_jp2_start_compress(
         return 0i32;
     }
     /* validation of the parameters codec */
-    if opj_jp2_exec(jp2, &mut validation_list, stream, p_manager) == 0 {
+    if state::opj_jp2_exec(jp2, &mut validation_list, stream, p_manager) == 0 {
         return 0i32;
     }
     /* customization of the encoding */
@@ -96,7 +96,7 @@ pub(crate) fn opj_jp2_start_compress(
         return 0i32;
     }
     /* write header */
-    if opj_jp2_exec(jp2, &mut procedure_list, stream, p_manager) == 0 {
+    if state::opj_jp2_exec(jp2, &mut procedure_list, stream, p_manager) == 0 {
         return 0i32;
     }
     opj_j2k_start_compress(&mut jp2.j2k, stream, p_image, p_manager)

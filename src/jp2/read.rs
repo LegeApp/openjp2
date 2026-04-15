@@ -199,11 +199,11 @@ pub(crate) fn opj_jp2_read_header(
         return 0i32;
     }
     /* validation of the parameters codec */
-    if opj_jp2_exec(jp2, &mut validation_list, p_stream, p_manager) == 0 {
+    if state::opj_jp2_exec(jp2, &mut validation_list, p_stream, p_manager) == 0 {
         return 0i32;
     }
     /* read header */
-    if opj_jp2_exec(jp2, &mut procedure_list, p_stream, p_manager) == 0 {
+    if state::opj_jp2_exec(jp2, &mut procedure_list, p_stream, p_manager) == 0 {
         return 0i32;
     }
     if jp2.has_jp2h as core::ffi::c_int == 0i32 {
@@ -269,7 +269,7 @@ fn opj_jp2_setup_header_reading(
     list: &mut opj_jp2_proc_list_t,
     _p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
-    list.add(opj_jp2_read_header_procedure);
+    list.add(state::opj_jp2_read_header_procedure);
     /* DEVELOPER CORNER, add your custom procedures */
     1i32
 }
