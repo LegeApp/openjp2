@@ -50,10 +50,10 @@ fn opj_jp2_default_validation(
     /* JPEG2000 codec validation */
     /* STATE checking */
     /* make sure the state is at 0 */
-    l_is_valid &= (jp2.jp2_state == JP2_STATE_NONE as core::ffi::c_uint) as core::ffi::c_int;
+    l_is_valid &= jp2.jp2_state.is_empty() as core::ffi::c_int;
     /* make sure not reading a jp2h ???? WEIRD */
     l_is_valid &=
-        (jp2.jp2_img_state == JP2_IMG_STATE_NONE as core::ffi::c_uint) as core::ffi::c_int;
+        jp2.jp2_img_state.is_empty() as core::ffi::c_int;
     /* PARAMETER VALIDATION */
     /* number of components */
     l_is_valid &= (jp2.cl.len() > 0) as core::ffi::c_int;

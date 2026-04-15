@@ -17,7 +17,7 @@ pub(super) fn opj_jp2_read_jp(
     mut buf: &[u8],
     p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
-    if jp2.jp2_state != JP2_STATE_NONE {
+    if !jp2.jp2_state.is_empty() {
         event_msg!(
             p_manager,
             EVT_ERROR,
@@ -42,7 +42,7 @@ pub(super) fn opj_jp2_read_jp(
         );
         return 0;
     }
-    jp2.jp2_state |= JP2_STATE_SIGNATURE;
+    jp2.jp2_state |= Jp2State::SIGNATURE;
     1
 }
 
@@ -85,7 +85,7 @@ fn apply_ftyp(jp2: &mut opj_jp2, ftyp: FtypBox) -> Jp2Result<()> {
     jp2.brand = ftyp.brand;
     jp2.minversion = ftyp.minversion;
     jp2.cl = ftyp.cl;
-    jp2.jp2_state |= JP2_STATE_FILE_TYPE;
+    jp2.jp2_state |= Jp2State::FILE_TYPE;
     Ok(())
 }
 
@@ -94,7 +94,7 @@ pub(super) fn opj_jp2_read_ftyp(
     buf: &[u8],
     p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
-    if jp2.jp2_state != JP2_STATE_SIGNATURE {
+    if jp2.jp2_state != Jp2State::SIGNATURE {
         event_msg!(
             p_manager,
             EVT_ERROR,
@@ -137,7 +137,7 @@ pub(super) fn opj_jp2_read_jp2h(
     let mut l_has_ihdr = false;
 
     /* make sure the box is well placed */
-    if jp2.jp2_state & JP2_STATE_FILE_TYPE != JP2_STATE_FILE_TYPE {
+    if !jp2.jp2_state.contains(Jp2State::FILE_TYPE) {
         event_msg!(
             p_manager,
             EVT_ERROR,
@@ -145,7 +145,7 @@ pub(super) fn opj_jp2_read_jp2h(
         );
         return 0;
     }
-    jp2.jp2_img_state = JP2_IMG_STATE_NONE;
+    jp2.jp2_img_state = Jp2ImgState::empty();
     /* iterate while remaining data */
     while !buf.is_empty() {
         // Try reading box header.
@@ -179,7 +179,7 @@ pub(super) fn opj_jp2_read_jp2h(
                 return 0;
             }
         } else {
-            jp2.jp2_img_state |= JP2_IMG_STATE_UNKNOWN
+            jp2.jp2_img_state |= Jp2ImgState::UNKNOWN
         }
         if header.ty == Jp2BoxType::IHDR {
             l_has_ihdr = true
@@ -193,7 +193,7 @@ pub(super) fn opj_jp2_read_jp2h(
         );
         return 0;
     }
-    jp2.jp2_state |= JP2_STATE_HEADER;
+    jp2.jp2_state |= Jp2State::HEADER;
     jp2.has_jp2h = 1 as OPJ_BYTE;
     1
 }

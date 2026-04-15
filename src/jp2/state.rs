@@ -33,8 +33,8 @@ pub(super) fn opj_jp2_read_header_procedure(
     while let Some(header) = Jp2BoxHeader::from_stream(stream) {
         /* is it the codestream box ? */
         if header.ty == Jp2BoxType::JP2C {
-            if jp2.jp2_state & JP2_STATE_HEADER as core::ffi::c_uint != 0 {
-                jp2.jp2_state |= JP2_STATE_CODESTREAM as core::ffi::c_uint;
+            if jp2.jp2_state.contains(Jp2State::HEADER) {
+                jp2.jp2_state |= Jp2State::CODESTREAM;
                 return 1i32;
             } else {
                 event_msg!(p_manager, EVT_ERROR, "bad placed jpeg codestream\n",);
@@ -69,7 +69,7 @@ pub(super) fn opj_jp2_read_header_procedure(
                     "Found a misplaced \'%x\' box outside jp2h box\n",
                     header.ty_u32(),
                 );
-                if jp2.jp2_state & JP2_STATE_HEADER != 0 {
+                if jp2.jp2_state.contains(Jp2State::HEADER) {
                     /* read anyway, we already have jp2h */
                 } else {
                     event_msg!(
@@ -78,7 +78,7 @@ pub(super) fn opj_jp2_read_header_procedure(
                         "JPEG2000 Header box not read yet, \'%x\' box will be ignored\n",
                         header.ty_u32(),
                     );
-                    jp2.jp2_state |= JP2_STATE_UNKNOWN;
+                    jp2.jp2_state |= Jp2State::UNKNOWN;
                     if opj_stream_skip(stream, data_size as OPJ_OFF_T, p_manager)
                         != data_size as i64
                     {
@@ -118,7 +118,7 @@ pub(super) fn opj_jp2_read_header_procedure(
                 return 0;
             }
         } else {
-            if jp2.jp2_state & JP2_STATE_SIGNATURE == 0 {
+            if !jp2.jp2_state.contains(Jp2State::SIGNATURE) {
                 event_msg!(
                     p_manager,
                     EVT_ERROR,
@@ -126,7 +126,7 @@ pub(super) fn opj_jp2_read_header_procedure(
                 );
                 return 0i32;
             }
-            if jp2.jp2_state & JP2_STATE_FILE_TYPE == 0 {
+            if !jp2.jp2_state.contains(Jp2State::FILE_TYPE) {
                 event_msg!(
                     p_manager,
                     EVT_ERROR,
@@ -134,9 +134,9 @@ pub(super) fn opj_jp2_read_header_procedure(
                 );
                 return 0i32;
             }
-            jp2.jp2_state |= JP2_STATE_UNKNOWN;
+            jp2.jp2_state |= Jp2State::UNKNOWN;
             if opj_stream_skip(stream, data_size as OPJ_OFF_T, p_manager) != data_size as i64 {
-                if jp2.jp2_state & JP2_STATE_CODESTREAM != 0 {
+                if jp2.jp2_state.contains(Jp2State::CODESTREAM) {
                     /* If we already read the codestream, do not error out */
                     /* Needed for data/input/nonregression/issue254.jp2 */
                     event_msg!(

@@ -33,6 +33,7 @@
 
 use super::c_api_types::*;
 use super::j2k::*;
+use super::jp2::{Jp2State, Jp2ImgState};
 
 use super::event::opj_event_mgr;
 
@@ -291,8 +292,8 @@ pub(crate) struct opj_jp2 {
     pub j2k_codestream_offset: OPJ_OFF_T,
     pub jpip_iptr_offset: OPJ_OFF_T,
     pub jpip_on: OPJ_BOOL,
-    pub jp2_state: OPJ_UINT32,
-    pub jp2_img_state: OPJ_UINT32,
+    pub jp2_state: Jp2State,
+    pub jp2_img_state: Jp2ImgState,
     pub color: opj_jp2_color,
     pub ignore_pclr_cmap_cdef: OPJ_BOOL,
     pub has_jp2h: OPJ_BYTE,

@@ -1,5 +1,6 @@
 #[allow(unused_imports)] // re-exported to submodules via `use super::*`
 use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
+use bitflags::bitflags;
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 
@@ -26,17 +27,24 @@ use super::stream::*;
 #[cfg(feature = "profiler")]
 use crate::foundation::profiler::*;
 
-pub type C2RustUnnamed_2 = core::ffi::c_uint;
-pub const JP2_STATE_UNKNOWN: C2RustUnnamed_2 = 2147483647;
-pub const JP2_STATE_END_CODESTREAM: C2RustUnnamed_2 = 16;
-pub const JP2_STATE_CODESTREAM: C2RustUnnamed_2 = 8;
-pub const JP2_STATE_HEADER: C2RustUnnamed_2 = 4;
-pub const JP2_STATE_FILE_TYPE: C2RustUnnamed_2 = 2;
-pub const JP2_STATE_SIGNATURE: C2RustUnnamed_2 = 1;
-pub const JP2_STATE_NONE: C2RustUnnamed_2 = 0;
-pub type C2RustUnnamed_3 = core::ffi::c_uint;
-pub const JP2_IMG_STATE_UNKNOWN: C2RustUnnamed_3 = 2147483647;
-pub const JP2_IMG_STATE_NONE: C2RustUnnamed_3 = 0;
+bitflags! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Jp2State: u32 {
+        const SIGNATURE = 1;
+        const FILE_TYPE = 2;
+        const HEADER = 4;
+        const CODESTREAM = 8;
+        const END_CODESTREAM = 16;
+        const UNKNOWN = 0x7FFF_FFFF;
+    }
+}
+
+bitflags! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Jp2ImgState: u32 {
+        const UNKNOWN = 0x7FFF_FFFF;
+    }
+}
 
 pub(crate) fn opj_jp2_decode(
     jp2: &mut opj_jp2,
@@ -381,8 +389,8 @@ pub(crate) fn opj_jp2_create(mut p_is_decoder: OPJ_BOOL) -> Option<opj_jp2> {
         j2k_codestream_offset: 0,
         jpip_iptr_offset: 0,
         jpip_on: 0,
-        jp2_state: 0,
-        jp2_img_state: 0,
+        jp2_state: Jp2State::empty(),
+        jp2_img_state: Jp2ImgState::empty(),
         ignore_pclr_cmap_cdef: 0,
         has_jp2h: 0,
         has_ihdr: 0,
