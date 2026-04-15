@@ -37,7 +37,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-use super::openjpeg::*;
+use crate::openjpeg::*;
 
 #[inline]
 pub(crate) fn opj_read_u32_be(p_buffer: *const OPJ_BYTE, p_nb_bytes: OPJ_UINT32) -> OPJ_UINT32 {

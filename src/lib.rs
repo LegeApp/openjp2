@@ -33,7 +33,9 @@ mod fprintf;
 // Public OpenJpeg interface.
 pub mod encode;
 pub mod image;
-pub mod stream;
+pub mod stream {
+    pub use crate::io::stream::*;
+}
 
 // Re-export foundation modules at crate root for backward compatibility
 pub use foundation::consts;
@@ -139,7 +141,6 @@ pub fn detect_format_from_file<P: AsRef<std::path::Path>>(path: P) -> Result<J2K
 }
 
 mod coders;
-mod cio;
 mod codec;
 mod dwt;
 mod ht_dec;
@@ -153,3 +154,9 @@ mod t1_ht_luts;
 mod t1_luts;
 mod t2;
 mod tcd;
+mod io;
+
+// Back-compat module path for internal callers (`crate::cio::*`).
+pub(crate) mod cio {
+    pub(crate) use crate::io::cio::*;
+}

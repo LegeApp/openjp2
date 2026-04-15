@@ -42,8 +42,8 @@ use std::io::{BufReader, BufWriter, Cursor, Error as IoError, Read, Seek, SeekFr
 #[cfg(feature = "file-io")]
 use std::{fs::File, path::Path};
 
-use super::event::*;
-use super::openjpeg::*;
+use crate::event::*;
+use crate::openjpeg::*;
 
 pub(crate) trait ReadSeek: Read + Seek {}
 
