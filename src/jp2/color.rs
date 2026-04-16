@@ -246,7 +246,7 @@ fn opj_jp2_check_color(
     image: &mut opj_image_t,
     color: &mut opj_jp2_color,
     p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
+) -> Jp2Result<()> {
     /* testcase 4149.pdf.SIGSEGV.cf7.3501 */
     if let Some(cdef) = &color.jp2_cdef {
         /* FIXME image->numcomps == jp2->numcomps before color is applied ??? */
@@ -266,7 +266,10 @@ fn opj_jp2_check_color(
                     info.cn as i32,
                     nr_channels,
                 );
-                return 0;
+                return Err(Jp2Error::InvalidField(format!(
+                    "Invalid component index {} (>= {})",
+                    info.cn, nr_channels
+                )));
             }
             if info.asoc != 65535 && info.asoc > 0 && (info.asoc - 1) as u32 >= nr_channels {
                 event_msg!(
@@ -276,7 +279,11 @@ fn opj_jp2_check_color(
                     info.asoc as core::ffi::c_int - 1i32,
                     nr_channels,
                 );
-                return 0;
+                return Err(Jp2Error::InvalidField(format!(
+                    "Invalid component index {} (>= {})",
+                    info.asoc - 1,
+                    nr_channels
+                )));
             }
         }
         /* issue 397 */
@@ -289,7 +296,7 @@ fn opj_jp2_check_color(
                 .is_some();
             if !has {
                 event_msg!(p_manager, EVT_ERROR, "Incomplete channel definitions.\n",);
-                return 0;
+                return Err(Jp2Error::InvalidBox("Incomplete channel definitions"));
             }
         }
     }
@@ -403,11 +410,11 @@ fn opj_jp2_check_color(
                 }
             }
             if !is_sane {
-                return 0;
+                return Err(Jp2Error::InvalidBox("Invalid color mapping"));
             }
         }
     }
-    1
+    Ok(())
 }
 
 /* *
@@ -421,16 +428,15 @@ fn opj_jp2_apply_pclr(
     image: &mut opj_image_t,
     pclr: &opj_jp2_pclr,
     p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
+) -> Jp2Result<()> {
     let nr_channels = pclr.nr_channels as usize;
     let comps = if let Some(comps) = image.comps() {
         comps
     } else {
         event_msg!(p_manager, EVT_ERROR, "No components in image.\n",);
-        return 0;
+        return Err(Jp2Error::InvalidBox("No components in image"));
     };
     for (i, cmap) in pclr.cmap.iter().enumerate() {
-        // Ensure that the component data is not null.
         if comps[cmap.cmp as usize].data.is_null() {
             event_msg!(
                 p_manager,
@@ -438,12 +444,11 @@ fn opj_jp2_apply_pclr(
                 "image->comps[%d].data == NULL in opj_jp2_apply_pclr().\n",
                 i as core::ffi::c_int,
             );
-            return 0;
+            return Err(Jp2Error::InvalidBox("Null component data in apply_pclr"));
         }
-        // Ensure valid palette index.
         if cmap.mtyp != 0 && i != cmap.pcol as usize {
             event_msg!(p_manager, EVT_ERROR, "Invalid cmap: pcol != i.\n",);
-            return 0;
+            return Err(Jp2Error::InvalidBox("Invalid cmap: pcol != i"));
         }
     }
 
@@ -458,7 +463,7 @@ fn opj_jp2_apply_pclr(
             EVT_ERROR,
             "Memory allocation failure in opj_jp2_apply_pclr().\n",
         );
-        return 0i32;
+        return Err(Jp2Error::StreamError("Memory allocation failure in apply_pclr"));
     }
     let new_comps = image.comps_mut().expect("Just allocated");
 
@@ -501,7 +506,7 @@ fn opj_jp2_apply_pclr(
             }
         }
     }
-    1
+    Ok(())
 }
 
 /* *
@@ -778,14 +783,14 @@ pub(crate) fn opj_jp2_apply_color_postprocessing(
         return 1;
     }
     if jp2.ignore_pclr_cmap_cdef == 0 {
-        if opj_jp2_check_color(p_image, &mut jp2.color, p_manager) == 0 {
+        if let Err(_e) = opj_jp2_check_color(p_image, &mut jp2.color, p_manager) {
             return 0;
         }
 
         if let Some(pclr) = &jp2.color.jp2_pclr {
             if pclr.cmap.is_empty() {
                 jp2.color.jp2_pclr = None;
-            } else if opj_jp2_apply_pclr(p_image, pclr, p_manager) == 0 {
+            } else if let Err(_e) = opj_jp2_apply_pclr(p_image, pclr, p_manager) {
                 return 0;
             }
         }
