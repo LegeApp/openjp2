@@ -132,21 +132,14 @@ pub(super) fn opj_jp2_read_colr(
     jp2: &mut opj_jp2,
     buf: &[u8],
     p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
+) -> Jp2Result<()> {
     let total_size = buf.len() as u32;
     if jp2.color.jp2_has_colr != 0 {
         event_msg!(p_manager, EVT_INFO,
                       "A conforming JP2 reader shall ignore all Colour Specification boxes after the first, so we ignore this one.\n");
-        return 1;
+        return Ok(());
     }
-    let colr = match parse_colr(buf) {
-        Ok(v) => v,
-        Err(e) => {
-            let msg = e.to_string();
-            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
-            return 0;
-        }
-    };
+    let colr = parse_colr(buf)?;
     // Emit warnings for non-fatal size issues
     if let ColrPayload::EnumCs { enumcs, .. } = &colr.payload {
         // After meth(1)+prec(1)+approx(1)+enumcs(4) = 7 bytes, remaining is total_size - 7
@@ -173,7 +166,7 @@ pub(super) fn opj_jp2_read_colr(
                       "COLR BOX meth value is not a regular value (%d), so we will ignore the entire Colour Specification box. \n", colr.meth);
     }
     apply_colr(jp2, colr);
-    1
+    Ok(())
 }
 
 /* *
@@ -578,21 +571,14 @@ fn parse_pclr(mut buf: &[u8]) -> Jp2Result<opj_jp2_pclr> {
 pub(super) fn opj_jp2_read_pclr(
     jp2: &mut opj_jp2,
     buf: &[u8],
-    p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
+    _p_manager: &mut opj_event_mgr,
+) -> Jp2Result<()> {
     if jp2.color.jp2_pclr.is_some() {
-        return 0;
+        return Err(Jp2Error::InvalidBox("Duplicate PCLR box"));
     }
-    let pclr = match parse_pclr(buf) {
-        Ok(v) => v,
-        Err(e) => {
-            let msg = e.to_string();
-            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
-            return 0;
-        }
-    };
+    let pclr = parse_pclr(buf)?;
     jp2.color.jp2_pclr = Some(pclr);
-    1
+    Ok(())
 }
 
 /* *
@@ -628,33 +614,22 @@ fn parse_cmap(mut buf: &[u8], nr_channels: usize) -> Jp2Result<Vec<opj_jp2_cmap_
 pub(super) fn opj_jp2_read_cmap(
     jp2: &mut opj_jp2,
     buf: &[u8],
-    p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
+    _p_manager: &mut opj_event_mgr,
+) -> Jp2Result<()> {
     let pclr = if let Some(pclr) = &mut jp2.color.jp2_pclr {
         pclr
     } else {
-        event_msg!(
-            p_manager,
-            EVT_ERROR,
-            "Need to read a PCLR box before the CMAP box.\n",
-        );
-        return 0;
+        return Err(Jp2Error::InvalidBox(
+            "Need to read a PCLR box before the CMAP box",
+        ));
     };
     if !pclr.cmap.is_empty() {
-        event_msg!(p_manager, EVT_ERROR, "Only one CMAP box is allowed.\n",);
-        return 0;
+        return Err(Jp2Error::InvalidBox("Only one CMAP box is allowed"));
     }
     let nr_channels = pclr.nr_channels as usize;
-    let cmap = match parse_cmap(buf, nr_channels) {
-        Ok(v) => v,
-        Err(e) => {
-            let msg = e.to_string();
-            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
-            return 0;
-        }
-    };
+    let cmap = parse_cmap(buf, nr_channels)?;
     pclr.cmap = cmap;
-    1
+    Ok(())
 }
 
 fn opj_jp2_apply_cdef(
@@ -753,21 +728,14 @@ fn parse_cdef(mut buf: &[u8]) -> Jp2Result<Vec<opj_jp2_cdef_info>> {
 pub(super) fn opj_jp2_read_cdef(
     jp2: &mut opj_jp2,
     buf: &[u8],
-    p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
+    _p_manager: &mut opj_event_mgr,
+) -> Jp2Result<()> {
     if jp2.color.jp2_cdef.is_some() {
-        return 0;
+        return Err(Jp2Error::InvalidBox("Duplicate CDEF box"));
     }
-    let info = match parse_cdef(buf) {
-        Ok(v) => v,
-        Err(e) => {
-            let msg = e.to_string();
-            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
-            return 0;
-        }
-    };
+    let info = parse_cdef(buf)?;
     jp2.color.jp2_cdef = Some(opj_jp2_cdef { info });
-    1
+    Ok(())
 }
 
 pub(crate) fn opj_jp2_apply_color_postprocessing(

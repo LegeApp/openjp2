@@ -90,7 +90,7 @@ impl Jp2BoxHeader {
         buf: &[u8],
         manager: &mut opj_event_mgr,
     ) -> Jp2Result<()> {
-        let res = match self.ty {
+        match self.ty {
             // File boxes.
             Jp2BoxType::JP => opj_jp2_read_jp(jp2, buf, manager),
             Jp2BoxType::FTYP => opj_jp2_read_ftyp(jp2, buf, manager),
@@ -108,16 +108,8 @@ impl Jp2BoxHeader {
                     EVT_WARNING,
                     &format!("Ignoring unsupported box type: {:?}\n", self.ty),
                 );
-                1
+                Ok(())
             }
-        };
-        if res != 0 {
-            Ok(())
-        } else {
-            Err(Jp2Error::InvalidField(format!(
-                "Failed to read box type: {:?}",
-                self.ty
-            )))
         }
     }
 }

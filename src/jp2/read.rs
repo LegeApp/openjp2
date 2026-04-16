@@ -30,23 +30,16 @@ fn parse_jp(mut buf: &[u8]) -> Jp2Result<()> {
 pub(super) fn opj_jp2_read_jp(
     jp2: &mut opj_jp2,
     buf: &[u8],
-    p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
+    _p_manager: &mut opj_event_mgr,
+) -> Jp2Result<()> {
     if !jp2.jp2_state.is_empty() {
-        event_msg!(
-            p_manager,
-            EVT_ERROR,
-            "The signature box must be the first box in the file.\n",
-        );
-        return 0;
+        return Err(Jp2Error::InvalidBox(
+            "The signature box must be the first box in the file",
+        ));
     }
-    if let Err(e) = parse_jp(buf) {
-        let msg = e.to_string();
-        event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
-        return 0;
-    }
+    parse_jp(buf)?;
     jp2.jp2_state |= Jp2State::SIGNATURE;
-    1
+    Ok(())
 }
 
 #[derive(Debug, Clone)]
@@ -95,30 +88,15 @@ fn apply_ftyp(jp2: &mut opj_jp2, ftyp: FtypBox) -> Jp2Result<()> {
 pub(super) fn opj_jp2_read_ftyp(
     jp2: &mut opj_jp2,
     buf: &[u8],
-    p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
+    _p_manager: &mut opj_event_mgr,
+) -> Jp2Result<()> {
     if jp2.jp2_state != Jp2State::SIGNATURE {
-        event_msg!(
-            p_manager,
-            EVT_ERROR,
-            "The ftyp box must be the second box in the file.\n",
-        );
-        return 0;
+        return Err(Jp2Error::InvalidBox(
+            "The ftyp box must be the second box in the file",
+        ));
     }
-    let ftyp = match parse_ftyp(buf) {
-        Ok(v) => v,
-        Err(e) => {
-            let msg = e.to_string();
-            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
-            return 0;
-        }
-    };
-    if let Err(e) = apply_ftyp(jp2, ftyp) {
-        let msg = e.to_string();
-        event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
-        return 0;
-    }
-    1
+    let ftyp = parse_ftyp(buf)?;
+    apply_ftyp(jp2, ftyp)
 }
 
 /* *
@@ -135,52 +113,34 @@ pub(super) fn opj_jp2_read_jp2h(
     jp2: &mut opj_jp2,
     mut buf: &[u8],
     p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
+) -> Jp2Result<()> {
     let mut header = Jp2BoxHeader::default();
     let mut l_has_ihdr = false;
 
     /* make sure the box is well placed */
     if !jp2.jp2_state.contains(Jp2State::FILE_TYPE) {
-        event_msg!(
-            p_manager,
-            EVT_ERROR,
-            "The  box must be the first box in the file.\n",
-        );
-        return 0;
+        return Err(Jp2Error::InvalidBox(
+            "The JP2H box must come after the file type box",
+        ));
     }
     jp2.jp2_img_state = Jp2ImgState::empty();
     /* iterate while remaining data */
     while !buf.is_empty() {
         // Try reading box header.
-        if let Err(e) = header.read_header(&mut buf, 0) {
-            let msg = format!("Stream error while reading JP2 Header box: {}", e);
-            event_msg!(p_manager, EVT_ERROR, &msg);
-            return 0;
-        }
+        header.read_header(&mut buf, 0)?;
         if header.length < header.header_length {
-            event_msg!(p_manager, EVT_ERROR, "Box length is inconsistent.\n",);
-            return 0;
+            return Err(Jp2Error::InvalidBox("Box length is inconsistent"));
         }
         let content_length = header.content_length() as usize;
         if buf.len() < content_length {
-            event_msg!(
-                p_manager,
-                EVT_ERROR,
-                "Stream error while reading JP2 Header box: box length is inconsistent.\n",
-            );
-            return 0;
+            return Err(Jp2Error::InvalidBox(
+                "JP2 Header box length is inconsistent with remaining data",
+            ));
         }
         let (content, rest) = buf.split_at(content_length);
         buf = rest;
         if header.ty.is_image_header() {
-            if let Err(e) = header.read_content(jp2, content, p_manager) {
-                event_msg!(
-                    p_manager,
-                    EVT_ERROR,
-                    &format!("JP2 header box parse failed: {}\n", e),
-                );
-                return 0;
-            }
+            header.read_content(jp2, content, p_manager)?;
         } else {
             jp2.jp2_img_state |= Jp2ImgState::UNKNOWN
         }
@@ -189,16 +149,13 @@ pub(super) fn opj_jp2_read_jp2h(
         }
     }
     if !l_has_ihdr {
-        event_msg!(
-            p_manager,
-            EVT_ERROR,
-            "Stream error while reading JP2 Header box: no \'ihdr\' box.\n",
-        );
-        return 0;
+        return Err(Jp2Error::InvalidBox(
+            "JP2 Header box missing required IHDR box",
+        ));
     }
     jp2.jp2_state |= Jp2State::HEADER;
     jp2.has_jp2h = 1 as OPJ_BYTE;
-    1
+    Ok(())
 }
 
 pub(crate) fn opj_jp2_read_header(

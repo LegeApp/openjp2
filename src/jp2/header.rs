@@ -79,32 +79,17 @@ pub(super) fn opj_jp2_read_ihdr(
     jp2: &mut opj_jp2,
     buf: &[u8],
     p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
+) -> Jp2Result<()> {
     if !jp2.comps.is_empty() {
         event_msg!(
             p_manager,
             EVT_WARNING,
             "Ignoring ihdr box. First ihdr box already read\n",
         );
-        return 1;
+        return Ok(());
     }
-    let ihdr = match parse_ihdr(buf) {
-        Ok(v) => v,
-        Err(Jp2Error::InvalidBox(msg)) => {
-            event_msg!(p_manager, EVT_ERROR, "{}\n", msg);
-            return 0;
-        }
-        Err(e) => {
-            let msg = e.to_string();
-            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
-            return 0;
-        }
-    };
-    if let Err(e) = apply_ihdr(jp2, ihdr) {
-        let msg = e.to_string();
-        event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
-        return 0;
-    }
+    let ihdr = parse_ihdr(buf)?;
+    apply_ihdr(jp2, ihdr)?;
 
     if jp2.C != 7 {
         event_msg!(
@@ -114,7 +99,7 @@ pub(super) fn opj_jp2_read_ihdr(
             jp2.C
         );
     }
-    1
+    Ok(())
 }
 
 pub(super) fn opj_jp2_write_ihdr(jp2: &mut opj_jp2, buf: &mut Vec<u8>) -> bool {
@@ -159,21 +144,14 @@ pub(super) fn opj_jp2_read_bpcc(
     jp2: &mut opj_jp2,
     buf: &[u8],
     p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
+) -> Jp2Result<()> {
     if jp2.bpc != 255 {
         event_msg!(p_manager, EVT_WARNING,
                       "A BPCC header box is available although BPC given by the IHDR box (%d) indicate components bit depth is constant\n", jp2.bpc);
     }
-    let bpcc = match parse_bpcc(buf, jp2.comps.len()) {
-        Ok(v) => v,
-        Err(e) => {
-            let msg = e.to_string();
-            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
-            return 0;
-        }
-    };
+    let bpcc = parse_bpcc(buf, jp2.comps.len())?;
     for (comp, val) in jp2.comps.iter_mut().zip(bpcc) {
         comp.bpcc = val;
     }
-    1
+    Ok(())
 }
