@@ -23,11 +23,11 @@ pub(super) fn opj_jp2_setup_end_header_reading(
  *
  * @return true if the box is valid.
  */
-pub(super) fn opj_jp2_read_header_procedure(
+fn read_header_procedure_impl(
     jp2: &mut opj_jp2,
     stream: &mut Stream,
     p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
+) -> Jp2Result<()> {
     let mut data = Vec::<u8>::new();
 
     while let Some(header) = Jp2BoxHeader::from_stream(stream) {
@@ -35,29 +35,20 @@ pub(super) fn opj_jp2_read_header_procedure(
         if header.ty == Jp2BoxType::JP2C {
             if jp2.jp2_state.contains(Jp2State::HEADER) {
                 jp2.jp2_state |= Jp2State::CODESTREAM;
-                return 1i32;
+                return Ok(());
             } else {
-                event_msg!(p_manager, EVT_ERROR, "bad placed jpeg codestream\n",);
-                return 0i32;
+                return Err(Jp2Error::InvalidBox("bad placed jpeg codestream"));
             }
         } else if header.length == 0u32 {
-            event_msg!(
-                p_manager,
-                EVT_ERROR,
-                "Cannot handle box of undefined sizes\n",
-            );
-            return 0i32;
+            return Err(Jp2Error::InvalidBox("cannot handle box of undefined sizes"));
         } else {
             /* testcase 1851.pdf.SIGSEGV.ce9.948 */
             if header.length < header.header_length {
-                event_msg!(
-                    p_manager,
-                    EVT_ERROR,
-                    "invalid box size %d (%x)\n",
+                return Err(Jp2Error::InvalidField(format!(
+                    "invalid box size {} ({:#x})",
                     header.length,
                     header.ty_u32(),
-                );
-                return 0i32;
+                )));
             }
         }
         let data_size = header.content_length() as usize;
@@ -82,57 +73,37 @@ pub(super) fn opj_jp2_read_header_procedure(
                     if opj_stream_skip(stream, data_size as OPJ_OFF_T, p_manager)
                         != data_size as i64
                     {
-                        event_msg!(
-                            p_manager,
-                            EVT_ERROR,
-                            "Problem with skipping JPEG2000 box, stream error\n",
-                        );
-                        return 0i32;
+                        return Err(Jp2Error::StreamError(
+                            "problem with skipping JPEG2000 box",
+                        ));
                     }
                     continue;
                 }
             }
             if data_size as OPJ_OFF_T > opj_stream_get_number_byte_left(stream) {
-                /* do not even try to malloc if we can't read */
-                event_msg!(
-                    p_manager,
-                    EVT_ERROR,
-                    "Invalid box size %d for box \'%x\'. Need %d bytes, %d bytes remaining \n",
+                return Err(Jp2Error::InvalidField(format!(
+                    "invalid box size {} for box '{:#x}': need {} bytes, {} remaining",
                     header.length,
                     header.ty_u32(),
                     data_size,
                     opj_stream_get_number_byte_left(stream) as OPJ_UINT32,
-                );
-                return 0i32;
+                )));
             }
             data.resize(data_size as usize, 0);
-            if stream.read_exact(data.as_mut_slice()).is_err() {
-                event_msg!(
-                    p_manager,
-                    EVT_ERROR,
-                    "Problem with reading JPEG2000 box, stream error\n",
-                );
-                return 0i32;
-            }
-            if header.read_content(jp2, &data, p_manager).is_err() {
-                return 0;
-            }
+            stream
+                .read_exact(data.as_mut_slice())
+                .map_err(|_| Jp2Error::StreamError("problem with reading JPEG2000 box"))?;
+            header.read_content(jp2, &data, p_manager)?;
         } else {
             if !jp2.jp2_state.contains(Jp2State::SIGNATURE) {
-                event_msg!(
-                    p_manager,
-                    EVT_ERROR,
-                    "Malformed JP2 file format: first box must be JPEG 2000 signature box\n",
-                );
-                return 0i32;
+                return Err(Jp2Error::InvalidBox(
+                    "malformed JP2 file format: first box must be JPEG 2000 signature box",
+                ));
             }
             if !jp2.jp2_state.contains(Jp2State::FILE_TYPE) {
-                event_msg!(
-                    p_manager,
-                    EVT_ERROR,
-                    "Malformed JP2 file format: second box must be file type box\n",
-                );
-                return 0i32;
+                return Err(Jp2Error::InvalidBox(
+                    "malformed JP2 file format: second box must be file type box",
+                ));
             }
             jp2.jp2_state |= Jp2State::UNKNOWN;
             if opj_stream_skip(stream, data_size as OPJ_OFF_T, p_manager) != data_size as i64 {
@@ -144,19 +115,30 @@ pub(super) fn opj_jp2_read_header_procedure(
                         EVT_WARNING,
                         "Problem with skipping JPEG2000 box, stream error\n",
                     );
-                    return 1i32;
+                    return Ok(());
                 } else {
-                    event_msg!(
-                        p_manager,
-                        EVT_ERROR,
-                        "Problem with skipping JPEG2000 box, stream error\n",
-                    );
-                    return 0i32;
+                    return Err(Jp2Error::StreamError(
+                        "problem with skipping JPEG2000 box",
+                    ));
                 }
             }
         }
     }
-    1i32
+    Ok(())
+}
+
+pub(super) fn opj_jp2_read_header_procedure(
+    jp2: &mut opj_jp2,
+    stream: &mut Stream,
+    p_manager: &mut opj_event_mgr,
+) -> OPJ_BOOL {
+    match read_header_procedure_impl(jp2, stream, p_manager) {
+        Ok(()) => 1i32,
+        Err(e) => {
+            event_msg!(p_manager, EVT_ERROR, "%s\n", e.to_string());
+            0i32
+        }
+    }
 }
 
 /* *
