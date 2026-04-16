@@ -514,73 +514,79 @@ fn opj_jp2_apply_pclr(
  *
  * @return Returns true if successful, returns false otherwise
 */
-pub(super) fn opj_jp2_read_pclr(
-    jp2: &mut opj_jp2,
-    mut buf: &[u8],
-    p_manager: &mut opj_event_mgr,
-) -> OPJ_BOOL {
-    if jp2.color.jp2_pclr.is_some() {
-        return 0;
-    }
+fn parse_pclr(mut buf: &[u8]) -> Jp2Result<opj_jp2_pclr> {
     if buf.len() < 3 {
-        return 0;
+        return Err(Jp2Error::InvalidBox("PCLR box too short"));
     }
     let nr_entries = buf
         .read_u16::<BigEndian>()
-        .expect("Buffer should have enough data") as u16;
+        .map_err(|_| Jp2Error::Truncated("PCLR nr_entries"))? as u16;
     if nr_entries == 0 || nr_entries > 1024 {
-        event_msg!(
-            p_manager,
-            EVT_ERROR,
-            "Invalid PCLR box. Reports %d entries\n",
-            nr_entries as core::ffi::c_int,
-        );
-        return 0;
+        return Err(Jp2Error::InvalidField(format!(
+            "Invalid PCLR box. Reports {} entries",
+            nr_entries
+        )));
     }
-    let nr_channels = buf.read_u8().expect("Buffer should have enough data");
+    let nr_channels = buf
+        .read_u8()
+        .map_err(|_| Jp2Error::Truncated("PCLR nr_channels"))?;
     if nr_channels == 0 {
-        event_msg!(
-            p_manager,
-            EVT_ERROR,
-            "Invalid PCLR box. Reports 0 palette columns\n",
-        );
-        return 0;
+        return Err(Jp2Error::InvalidBox(
+            "Invalid PCLR box. Reports 0 palette columns",
+        ));
     }
     if buf.len() < nr_channels as usize {
-        return 0;
+        return Err(Jp2Error::Truncated("PCLR channel descriptors"));
     }
-    let mut entries = Vec::with_capacity((nr_channels * nr_channels) as usize);
     let mut channel = Vec::with_capacity(nr_channels as usize);
     for _ in 0..nr_channels {
-        let value = buf.read_u8().expect("Buffer should have enough data");
+        let value = buf
+            .read_u8()
+            .map_err(|_| Jp2Error::Truncated("PCLR channel"))?;
         let size = (value & 0x7f) + 1;
         let sign = if value & 0x80 != 0 { 1 } else { 0 } as u8;
         channel.push(Jp2ChannelSign { size, sign });
     }
+    let mut entries = Vec::with_capacity((nr_entries as usize) * (nr_channels as usize));
     for _ in 0..nr_entries {
-        for channel in &channel {
-            let size = channel.size;
-            // Convert channel size in bits to bytes
+        for ch in &channel {
+            let size = ch.size;
             let mut bytes_to_read = (size as usize + 7) >> 3;
             if bytes_to_read > core::mem::size_of::<u32>() {
                 bytes_to_read = core::mem::size_of::<u32>()
             }
-            if let Ok(value) = buf.read_uint::<BigEndian>(bytes_to_read) {
-                entries.push(value as u32);
-            } else {
-                // Truncated data.
-                return 0;
-            }
+            let value = buf
+                .read_uint::<BigEndian>(bytes_to_read)
+                .map_err(|_| Jp2Error::Truncated("PCLR entry"))?;
+            entries.push(value as u32);
         }
     }
-    let jp2_pclr = opj_jp2_pclr {
+    Ok(opj_jp2_pclr {
         channel,
         entries,
         nr_entries,
         nr_channels,
         cmap: Default::default(),
+    })
+}
+
+pub(super) fn opj_jp2_read_pclr(
+    jp2: &mut opj_jp2,
+    buf: &[u8],
+    p_manager: &mut opj_event_mgr,
+) -> OPJ_BOOL {
+    if jp2.color.jp2_pclr.is_some() {
+        return 0;
+    }
+    let pclr = match parse_pclr(buf) {
+        Ok(v) => v,
+        Err(e) => {
+            let msg = e.to_string();
+            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
+            return 0;
+        }
     };
-    jp2.color.jp2_pclr = Some(jp2_pclr);
+    jp2.color.jp2_pclr = Some(pclr);
     1
 }
 
@@ -594,13 +600,32 @@ pub(super) fn opj_jp2_read_pclr(
  *
  * @return Returns true if successful, returns false otherwise
 */
+fn parse_cmap(mut buf: &[u8], nr_channels: usize) -> Jp2Result<Vec<opj_jp2_cmap_comp>> {
+    if buf.len() < nr_channels * 4 {
+        return Err(Jp2Error::InvalidBox("Insufficient data for CMAP box"));
+    }
+    let mut cmap = Vec::with_capacity(nr_channels);
+    for _ in 0..nr_channels {
+        let cmp = buf
+            .read_u16::<BigEndian>()
+            .map_err(|_| Jp2Error::Truncated("CMAP cmp"))?;
+        let mtyp = buf
+            .read_u8()
+            .map_err(|_| Jp2Error::Truncated("CMAP mtyp"))?;
+        let pcol = buf
+            .read_u8()
+            .map_err(|_| Jp2Error::Truncated("CMAP pcol"))?;
+        cmap.push(opj_jp2_cmap_comp { cmp, mtyp, pcol });
+    }
+    Ok(cmap)
+}
+
 pub(super) fn opj_jp2_read_cmap(
     jp2: &mut opj_jp2,
-    mut buf: &[u8],
+    buf: &[u8],
     p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
-    /* Need nr_channels: */
-    let mut pclr = if let Some(pclr) = &mut jp2.color.jp2_pclr {
+    let pclr = if let Some(pclr) = &mut jp2.color.jp2_pclr {
         pclr
     } else {
         event_msg!(
@@ -610,27 +635,19 @@ pub(super) fn opj_jp2_read_cmap(
         );
         return 0;
     };
-    /* Part 1, I.5.3.5: 'There shall be at most one Component Mapping box
-     * inside a JP2 Header box' :
-     */
     if !pclr.cmap.is_empty() {
         event_msg!(p_manager, EVT_ERROR, "Only one CMAP box is allowed.\n",);
         return 0;
     }
     let nr_channels = pclr.nr_channels as usize;
-    if buf.len() < nr_channels * 4 {
-        event_msg!(p_manager, EVT_ERROR, "Insufficient data for CMAP box.\n",);
-        return 0;
-    }
-    let mut cmap = Vec::with_capacity(nr_channels);
-    for _ in 0..nr_channels {
-        let cmp = buf
-            .read_u16::<BigEndian>()
-            .expect("buffer should have enough data");
-        let mtyp = buf.read_u8().expect("buffer should have enough data");
-        let pcol = buf.read_u8().expect("buffer should have enough data");
-        cmap.push(opj_jp2_cmap_comp { cmp, mtyp, pcol });
-    }
+    let cmap = match parse_cmap(buf, nr_channels) {
+        Ok(v) => v,
+        Err(e) => {
+            let msg = e.to_string();
+            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
+            return 0;
+        }
+    };
     pclr.cmap = cmap;
     1
 }
@@ -697,47 +714,53 @@ fn opj_jp2_apply_cdef(
     color.jp2_cdef = None;
 }
 
-/* jp2_apply_cdef() */
+fn parse_cdef(mut buf: &[u8]) -> Jp2Result<Vec<opj_jp2_cdef_info>> {
+    if buf.len() < 2 {
+        return Err(Jp2Error::InvalidBox("Insufficient data for CDEF box"));
+    }
+    let n = buf
+        .read_u16::<BigEndian>()
+        .map_err(|_| Jp2Error::Truncated("CDEF count"))? as usize;
+    if n == 0 {
+        return Err(Jp2Error::InvalidBox(
+            "Number of channel description is equal to zero in CDEF box",
+        ));
+    }
+    if buf.len() < n * 6 {
+        return Err(Jp2Error::InvalidBox("Insufficient data for CDEF box"));
+    }
+    let mut info = Vec::with_capacity(n);
+    for _ in 0..n {
+        let cn = buf
+            .read_u16::<BigEndian>()
+            .map_err(|_| Jp2Error::Truncated("CDEF cn"))?;
+        let typ = buf
+            .read_u16::<BigEndian>()
+            .map_err(|_| Jp2Error::Truncated("CDEF typ"))?;
+        let asoc = buf
+            .read_u16::<BigEndian>()
+            .map_err(|_| Jp2Error::Truncated("CDEF asoc"))?;
+        info.push(opj_jp2_cdef_info { cn, typ, asoc });
+    }
+    Ok(info)
+}
+
 pub(super) fn opj_jp2_read_cdef(
     jp2: &mut opj_jp2,
-    mut buf: &[u8],
+    buf: &[u8],
     p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
     if jp2.color.jp2_cdef.is_some() {
         return 0;
     }
-    if buf.len() < 2 {
-        event_msg!(p_manager, EVT_ERROR, "Insufficient data for CDEF box.\n",);
-        return 0;
-    }
-    let n = buf
-        .read_u16::<BigEndian>()
-        .expect("Buffer should have enough data") as usize;
-    if n == 0 {
-        event_msg!(
-            p_manager,
-            EVT_ERROR,
-            "Number of channel description is equal to zero in CDEF box.\n",
-        );
-        return 0;
-    }
-    if buf.len() < n * 6 {
-        event_msg!(p_manager, EVT_ERROR, "Insufficient data for CDEF box.\n",);
-        return 0;
-    }
-    let mut info = Vec::with_capacity(n);
-    for _i in 0..n {
-        let cn = buf
-            .read_u16::<BigEndian>()
-            .expect("Buffer should have enough data");
-        let typ = buf
-            .read_u16::<BigEndian>()
-            .expect("Buffer should have enough data");
-        let asoc = buf
-            .read_u16::<BigEndian>()
-            .expect("Buffer should have enough data");
-        info.push(opj_jp2_cdef_info { cn, typ, asoc });
-    }
+    let info = match parse_cdef(buf) {
+        Ok(v) => v,
+        Err(e) => {
+            let msg = e.to_string();
+            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
+            return 0;
+        }
+    };
     jp2.color.jp2_cdef = Some(opj_jp2_cdef { info });
     1
 }

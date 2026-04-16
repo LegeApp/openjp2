@@ -12,9 +12,24 @@ use super::*;
  *
  * @return true if the file signature box is valid.
  */
+fn parse_jp(mut buf: &[u8]) -> Jp2Result<()> {
+    if buf.len() != 4 {
+        return Err(Jp2Error::InvalidBox("Error with JP signature Box size"));
+    }
+    let magic_number = buf
+        .read_u32::<BigEndian>()
+        .map_err(|_| Jp2Error::Truncated("JP signature"))?;
+    if magic_number != 0xd0a870au32 {
+        return Err(Jp2Error::InvalidBox(
+            "Error with JP Signature : bad magic number",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn opj_jp2_read_jp(
     jp2: &mut opj_jp2,
-    mut buf: &[u8],
+    buf: &[u8],
     p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
     if !jp2.jp2_state.is_empty() {
@@ -25,21 +40,9 @@ pub(super) fn opj_jp2_read_jp(
         );
         return 0;
     }
-    /* assure length of data is correct (4 -> magic number) */
-    if buf.len() != 4 {
-        event_msg!(p_manager, EVT_ERROR, "Error with JP signature Box size\n",);
-        return 0;
-    }
-    /* rearrange data */
-    let magic_number = buf
-        .read_u32::<BigEndian>()
-        .expect("Buffer does not have enough data");
-    if magic_number != 0xd0a870au32 {
-        event_msg!(
-            p_manager,
-            EVT_ERROR,
-            "Error with JP Signature : bad magic number\n",
-        );
+    if let Err(e) = parse_jp(buf) {
+        let msg = e.to_string();
+        event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
         return 0;
     }
     jp2.jp2_state |= Jp2State::SIGNATURE;

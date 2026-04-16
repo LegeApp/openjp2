@@ -141,21 +141,39 @@ pub(super) fn opj_jp2_write_bpcc(jp2: &mut opj_jp2, buf: &mut Vec<u8>) -> bool {
     true
 }
 
+fn parse_bpcc(mut buf: &[u8], num_comps: usize) -> Jp2Result<Vec<u32>> {
+    if buf.len() != num_comps {
+        return Err(Jp2Error::InvalidBox("Bad BPCC header box (bad size)"));
+    }
+    let mut bpcc = Vec::with_capacity(num_comps);
+    for _ in 0..num_comps {
+        let val = buf
+            .read_u8()
+            .map_err(|_| Jp2Error::Truncated("BPCC component"))? as u32;
+        bpcc.push(val);
+    }
+    Ok(bpcc)
+}
+
 pub(super) fn opj_jp2_read_bpcc(
     jp2: &mut opj_jp2,
-    mut buf: &[u8],
+    buf: &[u8],
     p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
     if jp2.bpc != 255 {
         event_msg!(p_manager, EVT_WARNING,
                       "A BPCC header box is available although BPC given by the IHDR box (%d) indicate components bit depth is constant\n", jp2.bpc);
     }
-    if buf.len() != jp2.comps.len() {
-        event_msg!(p_manager, EVT_ERROR, "Bad BPCC header box (bad size)\n",);
-        return 0;
-    }
-    for comp in &mut jp2.comps {
-        comp.bpcc = buf.read_u8().expect("Buffer should have enough data") as u32;
+    let bpcc = match parse_bpcc(buf, jp2.comps.len()) {
+        Ok(v) => v,
+        Err(e) => {
+            let msg = e.to_string();
+            event_msg!(p_manager, EVT_ERROR, "%s\n", msg.as_str());
+            return 0;
+        }
+    };
+    for (comp, val) in jp2.comps.iter_mut().zip(bpcc) {
+        comp.bpcc = val;
     }
     1
 }
