@@ -40,38 +40,57 @@ fn opj_jp2_setup_end_header_writing(
     1i32
 }
 
+fn validate_jp2_for_encoding(
+    jp2: &opj_jp2,
+    stream: &Stream,
+) -> Jp2Result<()> {
+    if !jp2.jp2_state.is_empty() {
+        return Err(Jp2Error::InvalidField("JP2 state must be empty before encoding".into()));
+    }
+    if !jp2.jp2_img_state.is_empty() {
+        return Err(Jp2Error::InvalidField("JP2 image state must be empty before encoding".into()));
+    }
+    if jp2.cl.is_empty() {
+        return Err(Jp2Error::InvalidField("no compatibility list entries".into()));
+    }
+    if jp2.h == 0 {
+        return Err(Jp2Error::InvalidField("height is zero".into()));
+    }
+    if jp2.w == 0 {
+        return Err(Jp2Error::InvalidField("width is zero".into()));
+    }
+    for (i, comp) in jp2.comps.iter().enumerate() {
+        if (comp.bpcc & 0x7f) >= 38 {
+            return Err(Jp2Error::InvalidField(format!(
+                "component {} has invalid bpcc {}",
+                i, comp.bpcc
+            )));
+        }
+    }
+    if jp2.meth == 0 || jp2.meth >= 3 {
+        return Err(Jp2Error::InvalidField(format!(
+            "invalid meth value {}",
+            jp2.meth
+        )));
+    }
+    if opj_stream_has_seek(stream) == 0 {
+        return Err(Jp2Error::StreamError("stream must support seeking for encoding"));
+    }
+    Ok(())
+}
+
 fn opj_jp2_default_validation(
     jp2: &mut opj_jp2,
     stream: &mut Stream,
-    _p_manager: &mut opj_event_mgr,
+    p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
-    let mut l_is_valid = 1i32;
-
-    /* JPEG2000 codec validation */
-    /* STATE checking */
-    /* make sure the state is at 0 */
-    l_is_valid &= jp2.jp2_state.is_empty() as core::ffi::c_int;
-    /* make sure not reading a jp2h ???? WEIRD */
-    l_is_valid &=
-        jp2.jp2_img_state.is_empty() as core::ffi::c_int;
-    /* PARAMETER VALIDATION */
-    /* number of components */
-    l_is_valid &= (jp2.cl.len() > 0) as core::ffi::c_int;
-    /* width */
-    l_is_valid &= (jp2.h > 0u32) as core::ffi::c_int;
-    /* height */
-    l_is_valid &= (jp2.w > 0u32) as core::ffi::c_int;
-    /* precision */
-    for i in 0..jp2.comps.len() {
-        l_is_valid &= ((jp2.comps[i].bpcc & 0x7fu32) < 38u32) as core::ffi::c_int;
-        /* 0 is valid, ignore sign for check */
+    match validate_jp2_for_encoding(jp2, stream) {
+        Ok(()) => 1i32,
+        Err(e) => {
+            event_msg!(p_manager, EVT_ERROR, "%s\n", e.to_string());
+            0i32
+        }
     }
-    /* METH */
-    l_is_valid &= (jp2.meth > 0u32 && jp2.meth < 3u32) as core::ffi::c_int;
-    /* stream validation */
-    /* back and forth is needed */
-    l_is_valid &= opj_stream_has_seek(stream);
-    l_is_valid
 }
 
 pub(crate) fn opj_jp2_start_compress(
@@ -109,6 +128,7 @@ fn opj_jp2_skip_jp2c(
 ) -> OPJ_BOOL {
     jp2.j2k_codestream_offset = opj_stream_tell(stream);
     if opj_stream_skip(stream, 8 as OPJ_OFF_T, p_manager) != 8i64 {
+        event_msg!(p_manager, EVT_ERROR, "Stream error: failed to skip jp2c placeholder\n",);
         return 0i32;
     }
     1i32
@@ -121,6 +141,7 @@ fn opj_jpip_skip_iptr(
 ) -> OPJ_BOOL {
     jp2.jpip_iptr_offset = opj_stream_tell(stream);
     if opj_stream_skip(stream, 24 as OPJ_OFF_T, p_manager) != 24i64 {
+        event_msg!(p_manager, EVT_ERROR, "Stream error: failed to skip iptr placeholder\n",);
         return 0i32;
     }
     1i32
