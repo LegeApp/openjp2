@@ -1,4 +1,4 @@
-use super::openjpeg::*;
+use crate::openjpeg::*;
 
 pub const lut_ctxno_zc: [[OPJ_BYTE; 512]; 4] = [
     [

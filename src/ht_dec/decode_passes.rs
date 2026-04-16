@@ -3,7 +3,7 @@
 
 use crate::event::*;
 use crate::openjpeg::*;
-use crate::t1_ht_luts::*;
+use super::luts::*;
 
 use super::errors::HtDecodeError;
 use super::helpers::{count_leading_zeros, population_count};

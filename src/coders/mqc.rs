@@ -1,6 +1,6 @@
 use crate::foundation::consts::*;
 use crate::openjpeg::*;
-use crate::t1_luts::*;
+use crate::tier1::luts::*;
 
 pub struct opj_mqc_state {
     pub qeval: u32,

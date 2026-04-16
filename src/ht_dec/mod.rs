@@ -5,6 +5,7 @@ mod buffers;
 pub mod errors;
 mod frwd;
 mod helpers;
+mod luts;
 mod mel;
 mod options;
 mod phases;

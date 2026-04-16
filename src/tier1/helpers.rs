@@ -3,7 +3,7 @@
 use crate::foundation::consts::*;
 use crate::coders::mqc::*;
 use crate::openjpeg::*;
-use crate::t1_luts::*;
+use super::luts::*;
 
 #[inline]
 pub(crate) fn set_curctx(mqc: &mut opj_mqc_t, ctxno: u8) {

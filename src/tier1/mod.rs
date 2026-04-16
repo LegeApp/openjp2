@@ -1,5 +1,6 @@
 mod flags;
 mod helpers;
+pub(crate) mod luts;
 mod metrics;
 
 use crate::foundation::consts::*;
@@ -8,7 +9,7 @@ use crate::ht_dec::*;
 use crate::foundation::math::*;
 use crate::coders::mqc::*;
 use crate::openjpeg::*;
-use crate::t1_luts::*;
+use luts::*;
 use crate::tcd::*;
 
 use core::ops::{AddAssign, Deref, DerefMut, Index, IndexMut};

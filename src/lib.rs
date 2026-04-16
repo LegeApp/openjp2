@@ -150,8 +150,6 @@ mod jp2;
 mod mct;
 mod pi;
 mod tier1;
-mod t1_ht_luts;
-mod t1_luts;
 mod t2;
 mod tcd;
 mod io;

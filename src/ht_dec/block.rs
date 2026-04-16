@@ -1,6 +1,6 @@
 use crate::event::*;
 use crate::openjpeg::*;
-use crate::t1_ht_luts::*;
+use super::luts::*;
 use crate::tier1::opj_t1_t;
 
 #[cfg(feature = "profiler")]
