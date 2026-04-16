@@ -786,12 +786,11 @@ pub(super) fn opj_dwt_decode_tile_97(mut tilec: *mut opj_tcd_tilecomp_t, mut num
             /* FIXME event manager error callback */
             return 0i32;
         }
-        h.wavelet = opj_aligned_malloc(l_data_size.wrapping_mul(core::mem::size_of::<opj_v8_t>()))
-            as *mut opj_v8_t;
-        if h.wavelet.is_null() {
-            /* FIXME event manager error callback */
-            return 0i32;
-        } /* width of the resolution level computed */
+        let _h_buf = match AlignedVec::<opj_v8_t>::new(l_data_size, 16) {
+            Some(b) => b,
+            None => return 0i32,
+        };
+        h.wavelet = _h_buf.as_mut_ptr(); /* width of the resolution level computed */
         v.wavelet = h.wavelet; /* height of the resolution level computed */
         loop {
             numres = numres.wrapping_sub(1);
@@ -904,7 +903,7 @@ pub(super) fn opj_dwt_decode_tile_97(mut tilec: *mut opj_tcd_tilecomp_t, mut num
                 }
             }
         }
-        opj_aligned_free(h.wavelet as *mut core::ffi::c_void);
+        drop(_h_buf);
         1i32
     }
 }
@@ -983,12 +982,11 @@ pub(super) fn opj_dwt_decode_partial_97(
             /* FIXME event manager error callback */
             return 0i32;
         }
-        h.wavelet = opj_aligned_malloc(l_data_size.wrapping_mul(core::mem::size_of::<opj_v8_t>()))
-            as *mut opj_v8_t;
-        if h.wavelet.is_null() {
-            /* FIXME event manager error callback */
-            return 0i32;
-        }
+        let _h_buf = match AlignedVec::<opj_v8_t>::new(l_data_size, 16) {
+            Some(b) => b,
+            None => return 0i32,
+        };
+        h.wavelet = _h_buf.as_mut_ptr();
         v.wavelet = h.wavelet;
         resno = 1 as OPJ_UINT32;
         while resno < numres {
@@ -1188,7 +1186,7 @@ pub(super) fn opj_dwt_decode_partial_97(
                         true,
                     ) {
                         /* FIXME event manager error callback */
-                        opj_aligned_free(h.wavelet as *mut core::ffi::c_void);
+                        drop(_h_buf);
                         return 0i32;
                     }
                 }
@@ -1216,7 +1214,7 @@ pub(super) fn opj_dwt_decode_partial_97(
                     true,
                 ) {
                     /* FIXME event manager error callback */
-                    opj_aligned_free(h.wavelet as *mut core::ffi::c_void);
+                    drop(_h_buf);
                     return 0i32;
                 }
             }
@@ -1244,7 +1242,7 @@ pub(super) fn opj_dwt_decode_partial_97(
                     true,
                 ) {
                     /* FIXME event manager error callback */
-                    opj_aligned_free(h.wavelet as *mut core::ffi::c_void);
+                    drop(_h_buf);
                     return 0i32;
                 }
                 j += NB_ELTS_V8;
@@ -1263,7 +1261,7 @@ pub(super) fn opj_dwt_decode_partial_97(
             true,
         );
         assert!(ret_0);
-        opj_aligned_free(h.wavelet as *mut core::ffi::c_void);
+        drop(_h_buf);
         1i32
     }
 }

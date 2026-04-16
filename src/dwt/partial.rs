@@ -272,32 +272,15 @@ pub(super) fn opj_dwt_decode_partial_tile(
     mut numres: OPJ_UINT32,
 ) -> OPJ_BOOL {
     unsafe {
-        let mut h = opj_dwt_t {
-            mem: std::ptr::null_mut::<OPJ_INT32>(),
-            dn: 0,
-            sn: 0,
-            cas: 0,
-        };
-        let mut v = opj_dwt_t {
-            mem: std::ptr::null_mut::<OPJ_INT32>(),
-            dn: 0,
-            sn: 0,
-            cas: 0,
-        };
         let mut resno: OPJ_UINT32 = 0;
-        /* This value matches the maximum left/right extension given in tables */
-        /* F.2 and F.3 of the standard. */
-        let filter_width = 2u32; /* width of the resolution level computed */
-        let mut tr = (*tilec).resolutions; /* height of the resolution level computed */
+        let filter_width = 2u32;
+        let mut tr = (*tilec).resolutions;
         let mut tr_max: *mut opj_tcd_resolution_t = &mut *(*tilec)
             .resolutions
             .offset(numres.wrapping_sub(1u32) as isize)
             as *mut opj_tcd_resolution_t;
         let mut rw = ((*tr).x1 - (*tr).x0) as OPJ_UINT32;
         let mut rh = ((*tr).y1 - (*tr).y0) as OPJ_UINT32;
-        let mut h_mem_size: OPJ_SIZE_T = 0;
-        /* Compute the intersection of the area of interest, expressed in tile coordinates */
-        /* with the tile coordinates */
         let mut win_tcx0 = (*tilec).win_x0;
         let mut win_tcy0 = (*tilec).win_y0;
         let mut win_tcx1 = (*tilec).win_x1;
@@ -325,25 +308,20 @@ pub(super) fn opj_dwt_decode_partial_tile(
             assert!(ret);
             return 1i32;
         }
-        h_mem_size = opj_dwt_max_resolution(tr, numres) as OPJ_SIZE_T;
-        /* overflow check */
-        /* in vertical pass, we process 4 columns at a time */
-        if h_mem_size > (usize::MAX / 4 * core::mem::size_of::<OPJ_INT32>()) {
-            /* FIXME event manager error callback */
+        let h_count = opj_dwt_max_resolution(tr, numres) as usize;
+        if h_count > (usize::MAX / 4 / core::mem::size_of::<OPJ_INT32>()) {
             return 0i32;
         }
-        h_mem_size *= 4 * core::mem::size_of::<OPJ_INT32>();
-        h.mem = opj_aligned_32_malloc(h_mem_size) as *mut OPJ_INT32;
-        if h.mem.is_null() {
-            /* FIXME event manager error callback */
-            return 0i32;
-        }
-        v.mem = h.mem;
+        let h_elems = h_count * 4;
+        let mut _h_buf = match AlignedVec::<OPJ_INT32>::new(h_elems, 32) {
+            Some(b) => b,
+            None => return 0i32,
+        };
+        let buf = _h_buf.as_mut_slice();
         resno = 1 as OPJ_UINT32;
         while resno < numres {
             let mut i: OPJ_UINT32 = 0;
             let mut j: OPJ_UINT32 = 0;
-            /* Window of interest subband-based coordinates */
             let mut win_ll_x0: OPJ_UINT32 = 0;
             let mut win_ll_y0: OPJ_UINT32 = 0;
             let mut win_ll_x1: OPJ_UINT32 = 0;
@@ -352,76 +330,44 @@ pub(super) fn opj_dwt_decode_partial_tile(
             let mut win_hl_x1: OPJ_UINT32 = 0;
             let mut win_lh_y0: OPJ_UINT32 = 0;
             let mut win_lh_y1: OPJ_UINT32 = 0;
-            /* Window of interest tile-resolution-based coordinates */
             let mut win_tr_x0: OPJ_UINT32 = 0;
             let mut win_tr_x1: OPJ_UINT32 = 0;
             let mut win_tr_y0: OPJ_UINT32 = 0;
             let mut win_tr_y1: OPJ_UINT32 = 0;
-            /* Tile-resolution subband-based coordinates */
             let mut tr_ll_x0: OPJ_UINT32 = 0;
             let mut tr_ll_y0: OPJ_UINT32 = 0;
             let mut tr_hl_x0: OPJ_UINT32 = 0;
             let mut tr_lh_y0: OPJ_UINT32 = 0;
             tr = tr.offset(1);
-            h.sn = rw as OPJ_INT32;
-            v.sn = rh as OPJ_INT32;
+            let h_sn = rw as OPJ_INT32;
+            let v_sn = rh as OPJ_INT32;
             rw = ((*tr).x1 - (*tr).x0) as OPJ_UINT32;
             rh = ((*tr).y1 - (*tr).y0) as OPJ_UINT32;
-            h.dn = rw.wrapping_sub(h.sn as OPJ_UINT32) as OPJ_INT32;
-            h.cas = (*tr).x0 % 2i32;
-            v.dn = rh.wrapping_sub(v.sn as OPJ_UINT32) as OPJ_INT32;
-            v.cas = (*tr).y0 % 2i32;
-            /* Get the subband coordinates for the window of interest */
-            /* LL band */
+            let h_dn = rw.wrapping_sub(h_sn as OPJ_UINT32) as OPJ_INT32;
+            let h_cas = (*tr).x0 % 2i32;
+            let v_dn = rh.wrapping_sub(v_sn as OPJ_UINT32) as OPJ_INT32;
+            let v_cas = (*tr).y0 % 2i32;
             opj_dwt_get_band_coordinates(
-                tilec,
-                resno,
-                0 as OPJ_UINT32,
-                win_tcx0,
-                win_tcy0,
-                win_tcx1,
-                win_tcy1,
-                &mut win_ll_x0,
-                &mut win_ll_y0,
-                &mut win_ll_x1,
-                &mut win_ll_y1,
+                tilec, resno, 0 as OPJ_UINT32,
+                win_tcx0, win_tcy0, win_tcx1, win_tcy1,
+                &mut win_ll_x0, &mut win_ll_y0, &mut win_ll_x1, &mut win_ll_y1,
             );
-            /* HL band */
             opj_dwt_get_band_coordinates(
-                tilec,
-                resno,
-                1 as OPJ_UINT32,
-                win_tcx0,
-                win_tcy0,
-                win_tcx1,
-                win_tcy1,
-                &mut win_hl_x0,
-                std::ptr::null_mut::<OPJ_UINT32>(),
-                &mut win_hl_x1,
-                std::ptr::null_mut::<OPJ_UINT32>(),
+                tilec, resno, 1 as OPJ_UINT32,
+                win_tcx0, win_tcy0, win_tcx1, win_tcy1,
+                &mut win_hl_x0, std::ptr::null_mut::<OPJ_UINT32>(),
+                &mut win_hl_x1, std::ptr::null_mut::<OPJ_UINT32>(),
             );
-            /* LH band */
             opj_dwt_get_band_coordinates(
-                tilec,
-                resno,
-                2 as OPJ_UINT32,
-                win_tcx0,
-                win_tcy0,
-                win_tcx1,
-                win_tcy1,
-                std::ptr::null_mut::<OPJ_UINT32>(),
-                &mut win_lh_y0,
-                std::ptr::null_mut::<OPJ_UINT32>(),
-                &mut win_lh_y1,
+                tilec, resno, 2 as OPJ_UINT32,
+                win_tcx0, win_tcy0, win_tcx1, win_tcy1,
+                std::ptr::null_mut::<OPJ_UINT32>(), &mut win_lh_y0,
+                std::ptr::null_mut::<OPJ_UINT32>(), &mut win_lh_y1,
             );
-            /* Beware: band index for non-LL0 resolution are 0=HL, 1=LH and 2=HH */
             tr_ll_x0 = (*tr).bands[1_usize].x0 as OPJ_UINT32;
             tr_ll_y0 = (*tr).bands[0_usize].y0 as OPJ_UINT32;
             tr_hl_x0 = (*tr).bands[0_usize].x0 as OPJ_UINT32;
             tr_lh_y0 = (*tr).bands[1_usize].y0 as OPJ_UINT32;
-            /* Subtract the origin of the bands for this tile, to the subwindow */
-            /* of interest band coordinates, so as to get them relative to the */
-            /* tile */
             win_ll_x0 = opj_uint_subs(win_ll_x0, tr_ll_x0);
             win_ll_y0 = opj_uint_subs(win_ll_y0, tr_ll_y0);
             win_ll_x1 = opj_uint_subs(win_ll_x1, tr_ll_x0);
@@ -430,32 +376,11 @@ pub(super) fn opj_dwt_decode_partial_tile(
             win_hl_x1 = opj_uint_subs(win_hl_x1, tr_hl_x0);
             win_lh_y0 = opj_uint_subs(win_lh_y0, tr_lh_y0);
             win_lh_y1 = opj_uint_subs(win_lh_y1, tr_lh_y0);
-            opj_dwt_segment_grow(
-                filter_width,
-                h.sn as OPJ_UINT32,
-                &mut win_ll_x0,
-                &mut win_ll_x1,
-            );
-            opj_dwt_segment_grow(
-                filter_width,
-                h.dn as OPJ_UINT32,
-                &mut win_hl_x0,
-                &mut win_hl_x1,
-            );
-            opj_dwt_segment_grow(
-                filter_width,
-                v.sn as OPJ_UINT32,
-                &mut win_ll_y0,
-                &mut win_ll_y1,
-            );
-            opj_dwt_segment_grow(
-                filter_width,
-                v.dn as OPJ_UINT32,
-                &mut win_lh_y0,
-                &mut win_lh_y1,
-            );
-            /* Compute the tile-resolution-based coordinates for the window of interest */
-            if h.cas == 0i32 {
+            opj_dwt_segment_grow(filter_width, h_sn as OPJ_UINT32, &mut win_ll_x0, &mut win_ll_x1);
+            opj_dwt_segment_grow(filter_width, h_dn as OPJ_UINT32, &mut win_hl_x0, &mut win_hl_x1);
+            opj_dwt_segment_grow(filter_width, v_sn as OPJ_UINT32, &mut win_ll_y0, &mut win_ll_y1);
+            opj_dwt_segment_grow(filter_width, v_dn as OPJ_UINT32, &mut win_lh_y0, &mut win_lh_y1);
+            if h_cas == 0i32 {
                 win_tr_x0 = opj_uint_min(
                     (2u32).wrapping_mul(win_ll_x0),
                     (2u32).wrapping_mul(win_hl_x0).wrapping_add(1u32),
@@ -480,7 +405,7 @@ pub(super) fn opj_dwt_decode_partial_tile(
                     rw,
                 )
             }
-            if v.cas == 0i32 {
+            if v_cas == 0i32 {
                 win_tr_y0 = opj_uint_min(
                     (2u32).wrapping_mul(win_ll_y0),
                     (2u32).wrapping_mul(win_lh_y0).wrapping_add(1u32),
@@ -505,99 +430,100 @@ pub(super) fn opj_dwt_decode_partial_tile(
                     rh,
                 )
             }
+            // Horizontal pass
             j = 0 as OPJ_UINT32;
             while j < rh {
                 if j >= win_ll_y0 && j < win_ll_y1
-                    || j >= win_lh_y0.wrapping_add(v.sn as OPJ_UINT32)
-                        && j < win_lh_y1.wrapping_add(v.sn as OPJ_UINT32)
+                    || j >= win_lh_y0.wrapping_add(v_sn as OPJ_UINT32)
+                        && j < win_lh_y1.wrapping_add(v_sn as OPJ_UINT32)
                 {
-                    /* Avoids dwt.c:1584:44 (in opj_dwt_decode_partial_1): runtime error: */
-                    /* signed integer overflow: -1094795586 + -1094795586 cannot be represented in type 'int' */
-                    /* on opj_decompress -i  ../../openjpeg/MAPA.jp2 -o out.tif -d 0,0,256,256 */
-                    /* This is less extreme than memsetting the whole buffer to 0 */
-                    /* although we could potentially do better with better handling of edge conditions */
+                    // Edge-condition zeroing (safe)
                     if win_tr_x1 >= 1u32 && win_tr_x1 < rw {
-                        *h.mem.offset(win_tr_x1.wrapping_sub(1u32) as isize) = 0i32
+                        buf[win_tr_x1 as usize - 1] = 0i32;
                     }
                     if win_tr_x1 < rw {
-                        *h.mem.offset(win_tr_x1 as isize) = 0i32
+                        buf[win_tr_x1 as usize] = 0i32;
                     }
+                    // Interleave from sparse array (boundary — uses buf.as_mut_ptr())
                     opj_dwt_interleave_partial_h(
-                        h.mem,
-                        h.cas,
+                        buf.as_mut_ptr(),
+                        h_cas,
                         &sa,
                         j,
-                        h.sn as OPJ_UINT32,
-                        win_ll_x0,
-                        win_ll_x1,
-                        win_hl_x0,
-                        win_hl_x1,
+                        h_sn as OPJ_UINT32,
+                        win_ll_x0, win_ll_x1,
+                        win_hl_x0, win_hl_x1,
                     );
-                    h.decode_partial_1(
-                        win_ll_x0 as OPJ_INT32,
-                        win_ll_x1 as OPJ_INT32,
-                        win_hl_x0 as OPJ_INT32,
-                        win_hl_x1 as OPJ_INT32,
-                    );
+                    // Partial decode (safe via DwtBuf)
+                    {
+                        let mut dwt = DwtBuf::new(buf, h_sn, h_dn, h_cas);
+                        dwt.decode_partial_1(
+                            win_ll_x0 as OPJ_INT32,
+                            win_ll_x1 as OPJ_INT32,
+                            win_hl_x0 as OPJ_INT32,
+                            win_hl_x1 as OPJ_INT32,
+                        );
+                    }
+                    // Write back to sparse array (boundary — uses buf.as_ptr())
                     if !sparse_array_write(
                         &mut sa,
                         win_tr_x0,
                         j,
                         win_tr_x1,
                         j.wrapping_add(1u32),
-                        h.mem.offset(win_tr_x0 as isize),
+                        buf[win_tr_x0 as usize..].as_mut_ptr(),
                         1 as OPJ_UINT32,
                         0 as OPJ_UINT32,
                         true,
                     ) {
-                        /* FIXME event manager error callback */
-                        opj_aligned_free(h.mem as *mut core::ffi::c_void);
                         return 0i32;
                     }
                 }
                 j += 1;
             }
+            // Vertical pass
             i = win_tr_x0;
             while i < win_tr_x1 {
                 let mut nb_cols = opj_uint_min(4u32, win_tr_x1.wrapping_sub(i));
+                // Interleave from sparse array (boundary — uses buf.as_mut_ptr())
                 opj_dwt_interleave_partial_v(
-                    v.mem,
-                    v.cas,
+                    buf.as_mut_ptr(),
+                    v_cas,
                     &sa,
                     i,
                     nb_cols,
-                    v.sn as OPJ_UINT32,
-                    win_ll_y0,
-                    win_ll_y1,
-                    win_lh_y0,
-                    win_lh_y1,
+                    v_sn as OPJ_UINT32,
+                    win_ll_y0, win_ll_y1,
+                    win_lh_y0, win_lh_y1,
                 );
-                v.decode_partial_1_parallel(
-                    win_ll_y0 as OPJ_INT32,
-                    win_ll_y1 as OPJ_INT32,
-                    win_lh_y0 as OPJ_INT32,
-                    win_lh_y1 as OPJ_INT32,
-                );
+                // Partial parallel decode (safe via DwtBuf)
+                {
+                    let mut dwt = DwtBuf::new(buf, v_sn, v_dn, v_cas);
+                    dwt.decode_partial_1_parallel(
+                        win_ll_y0 as OPJ_INT32,
+                        win_ll_y1 as OPJ_INT32,
+                        win_lh_y0 as OPJ_INT32,
+                        win_lh_y1 as OPJ_INT32,
+                    );
+                }
+                // Write back to sparse array (boundary — uses buf.as_ptr())
                 if !sparse_array_write(
                     &mut sa,
                     i,
                     win_tr_y0,
                     i.wrapping_add(nb_cols),
                     win_tr_y1,
-                    v.mem.offset((4u32).wrapping_mul(win_tr_y0) as isize),
+                    buf[(4u32).wrapping_mul(win_tr_y0) as usize..].as_mut_ptr(),
                     1 as OPJ_UINT32,
                     4 as OPJ_UINT32,
                     true,
                 ) {
-                    /* FIXME event manager error callback */
-                    opj_aligned_free(h.mem as *mut core::ffi::c_void);
                     return 0i32;
                 }
                 i = (i as core::ffi::c_uint).wrapping_add(nb_cols) as OPJ_UINT32
             }
             resno += 1;
         }
-        opj_aligned_free(h.mem as *mut core::ffi::c_void);
         let mut ret_0 = sparse_array_read(
             &sa,
             (*tr_max).win_x0.wrapping_sub((*tr_max).x0 as OPJ_UINT32),

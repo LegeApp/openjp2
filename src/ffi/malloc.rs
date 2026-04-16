@@ -444,3 +444,59 @@ pub(crate) fn opj_free(mut ptr: *mut core::ffi::c_void) {
         free(ptr);
     }
 }
+
+/// RAII wrapper for aligned heap allocations.
+///
+/// Allocates `count` elements of type `T` with the specified byte alignment,
+/// zero-initialized. Frees on drop. Provides `as_mut_ptr()` for legacy code
+/// that still works with raw pointers.
+pub(crate) struct AlignedVec<T> {
+    ptr: *mut T,
+    layout: core::alloc::Layout,
+}
+
+impl<T> AlignedVec<T> {
+    /// Allocate `count` zero-initialized elements with `align`-byte alignment.
+    /// Returns `None` if `count` is 0 or allocation fails.
+    pub fn new(count: usize, align: usize) -> Option<Self> {
+        if count == 0 {
+            return None;
+        }
+        let size = count.checked_mul(core::mem::size_of::<T>())?;
+        let layout = core::alloc::Layout::from_size_align(size, align).ok()?;
+        let ptr = unsafe { std::alloc::alloc_zeroed(layout) } as *mut T;
+        if ptr.is_null() {
+            None
+        } else {
+            Some(Self { ptr, layout })
+        }
+    }
+
+    /// Raw pointer for legacy code. Valid for the lifetime of this `AlignedVec`.
+    pub fn as_mut_ptr(&self) -> *mut T {
+        self.ptr
+    }
+
+    /// Number of elements in this allocation.
+    pub fn len(&self) -> usize {
+        self.layout.size() / core::mem::size_of::<T>()
+    }
+
+    /// Borrow as a mutable slice. This is the preferred access method.
+    pub fn as_mut_slice(&mut self) -> &mut [T] {
+        unsafe { core::slice::from_raw_parts_mut(self.ptr, self.len()) }
+    }
+
+    /// Borrow as an immutable slice.
+    pub fn as_slice(&self) -> &[T] {
+        unsafe { core::slice::from_raw_parts(self.ptr, self.len()) }
+    }
+}
+
+impl<T> Drop for AlignedVec<T> {
+    fn drop(&mut self) {
+        unsafe {
+            std::alloc::dealloc(self.ptr as *mut u8, self.layout);
+        }
+    }
+}
