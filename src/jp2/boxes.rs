@@ -27,7 +27,7 @@ impl Jp2BoxHeader {
         if max_size < 0 {
             max_size = 0;
         }
-        header.read(reader, max_size as usize).ok()?;
+        header.read_header(reader, max_size as usize).ok()?;
         Some(header)
     }
 
@@ -40,23 +40,22 @@ impl Jp2BoxHeader {
     }
 
     /// Reads a box header. The box is the way data is packed inside a jpeg2000 file structure.
-    pub(super) fn read<R: Read + ?Sized>(&mut self, reader: &mut R, max_size: usize) -> Result<(), String> {
+    pub(super) fn read_header<R: Read + ?Sized>(&mut self, reader: &mut R, max_size: usize) -> Jp2Result<()> {
         self.length = reader
             .read_u32::<BigEndian>()
-            .map_err(|e| format!("Truncated JP2 Box header: {e:?}"))?;
+            .map_err(|_| Jp2Error::Truncated("JP2 Box header"))?;
         self.ty = reader
             .read_u32::<BigEndian>()
-            .map_err(|e| format!("Truncated JP2 Box header: {e:?}"))?
+            .map_err(|_| Jp2Error::Truncated("JP2 Box header"))?
             .into();
         self.header_length = 8;
         if self.length == 0 {
             if max_size == 0 {
-                return Err(format!("Can't handle box of undefined size."));
+                return Err(Jp2Error::InvalidBox("Can't handle box of undefined size"));
             }
             /* last box */
             if max_size > u32::MAX as usize {
-                // TODO: Handle large boxes?
-                return Err(format!("Cannot handle box sizes higher than 2^32"));
+                return Err(Jp2Error::UnsupportedFeature("Cannot handle box sizes higher than 2^32"));
             }
             self.length = max_size as u32;
             assert!(self.length as usize == max_size);
@@ -67,14 +66,13 @@ impl Jp2BoxHeader {
             /* read then the XLBox */
             let xl_part_size = reader
                 .read_u32::<BigEndian>()
-                .map_err(|e| format!("Truncated JP2 XLBox header: {e:?}"))?;
+                .map_err(|_| Jp2Error::Truncated("JP2 XLBox header"))?;
             let length = reader
                 .read_u32::<BigEndian>()
-                .map_err(|e| format!("Truncated JP2 XLBox header: {e:?}"))?;
+                .map_err(|_| Jp2Error::Truncated("JP2 XLBox header"))?;
             self.header_length += 8;
             if xl_part_size != 0 {
-                // TODO: Handle large boxes?
-                return Err(format!("Cannot handle box sizes higher than 2^32"));
+                return Err(Jp2Error::UnsupportedFeature("Cannot handle box sizes higher than 2^32"));
             }
             self.length = length;
         }
@@ -91,7 +89,7 @@ impl Jp2BoxHeader {
         jp2: &mut opj_jp2,
         buf: &[u8],
         manager: &mut opj_event_mgr,
-    ) -> Result<(), String> {
+    ) -> Jp2Result<()> {
         let res = match self.ty {
             // File boxes.
             Jp2BoxType::JP => opj_jp2_read_jp(jp2, buf, manager),
@@ -116,7 +114,10 @@ impl Jp2BoxHeader {
         if res != 0 {
             Ok(())
         } else {
-            Err(format!("Failed to read box type: {:?}", self.ty))
+            Err(Jp2Error::InvalidField(format!(
+                "Failed to read box type: {:?}",
+                self.ty
+            )))
         }
     }
 }

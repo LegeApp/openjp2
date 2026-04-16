@@ -152,7 +152,7 @@ pub(super) fn opj_jp2_read_jp2h(
     /* iterate while remaining data */
     while !buf.is_empty() {
         // Try reading box header.
-        if let Err(e) = header.read(&mut buf, 0) {
+        if let Err(e) = header.read_header(&mut buf, 0) {
             let msg = format!("Stream error while reading JP2 Header box: {}", e);
             event_msg!(p_manager, EVT_ERROR, &msg);
             return 0;
