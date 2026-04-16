@@ -46,6 +46,7 @@ pub(crate) struct Tier1Coder {
     pub encoder: OPJ_BOOL,
     pub mustuse_cblkdatabuffer: OPJ_BOOL,
     pub cblkdatabuffer: Vec<OPJ_BYTE>,
+    pub(crate) ht_cleanup_clamp_warning_emitted: bool,
 }
 
 pub(crate) type opj_t1 = Tier1Coder;
@@ -63,6 +64,7 @@ impl Default for Tier1Coder {
             encoder: 0,
             mustuse_cblkdatabuffer: 0,
             cblkdatabuffer: Vec::new(),
+            ht_cleanup_clamp_warning_emitted: false,
         }
     }
 }
@@ -1714,6 +1716,7 @@ fn opj_t1_clbl_decode_processor(mut user_data: *mut core::ffi::c_void) {
             (*tccp).cblksty,
             &mut (*job).p_manager,
             (*job).check_pterm,
+            HtDecodeOptions::default(),
           )
         {
           core::ptr::write_volatile((*job).pret, 0i32);
