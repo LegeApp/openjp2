@@ -394,19 +394,8 @@ fn encode_decode_roundtrip() {
 
     drop(enc_stream);
 
-    let jp2_roundtrip_bytes =
-        std::fs::read(out_path).expect("read re-encoded jp2 for visual artifact");
-
     let (image_roundtrip, decode_roundtrip_ms) = decode_jp2_path(out_path);
     let (image_fixture_again, _) = decode_jp2_path(&fixture);
-
-    let visual_dir = ensure_roundtrip_visual_dir();
-    write_roundtrip_visual_pair(
-        &visual_dir,
-        "test2_lossless_roundtrip",
-        &jp2_roundtrip_bytes,
-        image_roundtrip.as_ref(),
-    );
 
     eprintln!(
         "[roundtrip] test2.jp2: decode_fixture={decode_fixture_ms:.3} ms encode={encode_ms:.3} ms decode_roundtrip={decode_roundtrip_ms:.3} ms total={:.3} ms",
@@ -573,17 +562,6 @@ fn decode_existing_jp2_full_file() {
 }
 
 #[test]
-fn direct_decode_test2_visual() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/test2.jp2");
-    let (decoded, _) = decode_jp2_path(&fixture);
-    let visual_dir = ensure_roundtrip_visual_dir();
-    let stamp = roundtrip_visual_stamp();
-    let png_path = visual_dir.join(format!("test2_DIRECT_decode_{stamp}.png"));
-    save_opj_image_png(&png_path, decoded.as_ref()).expect("write direct decode png");
-    eprintln!("[direct decode] saved to {}", png_path.display());
-}
-
-#[test]
 fn roundtrip_matching_original_params() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/test2.jp2");
     let (mut image_for_encode, _) = decode_jp2_path(&fixture);
@@ -618,17 +596,8 @@ fn roundtrip_matching_original_params() {
     enc_stream.flush().unwrap();
     drop(enc_stream);
 
-    let jp2_roundtrip_bytes = std::fs::read(out_path).unwrap();
     let (image_roundtrip, _) = decode_jp2_path(out_path);
     let (image_fixture_again, _) = decode_jp2_path(&fixture);
-
-    let visual_dir = ensure_roundtrip_visual_dir();
-    write_roundtrip_visual_pair(
-        &visual_dir,
-        "test2_matching_params_roundtrip",
-        &jp2_roundtrip_bytes,
-        image_roundtrip.as_ref(),
-    );
 
     // Check pixel equality
     let ca = image_fixture_again.comps().expect("a.comps");
@@ -652,4 +621,20 @@ fn roundtrip_matching_original_params() {
     // Known pre-existing DWT encoder edge artifact causes ~5500 differing pixels.
     // TODO: tighten to 0 once forward DWT boundary handling is fixed.
     assert!(diff_count <= 6000, "Lossless roundtrip pixel diff {diff_count} exceeds 6000 tolerance");
+}
+
+/// Decode the larger `test1.jp2` and write a visual PNG to `roundtrip-visual/`.
+#[test]
+fn decode_test1_visual() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/test1.jp2");
+    if !fixture.exists() {
+        eprintln!("test1.jp2 not found, skipping decode_test1_visual");
+        return;
+    }
+
+    let (image, _) = decode_jp2_path(&fixture);
+    let jp2_bytes = std::fs::read(&fixture).unwrap();
+
+    let visual_dir = ensure_roundtrip_visual_dir();
+    write_roundtrip_visual_pair(&visual_dir, "test1_decode", &jp2_bytes, image.as_ref());
 }
