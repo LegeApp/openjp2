@@ -1,15 +1,5 @@
 use crate::openjpeg::*;
 
-extern "C" {
-    pub(super) fn floor(_: core::ffi::c_double) -> core::ffi::c_double;
-
-    pub(super) fn memcpy(
-        _: *mut core::ffi::c_void,
-        _: *const core::ffi::c_void,
-        _: usize,
-    ) -> *mut core::ffi::c_void;
-}
-
 /* * @name Local data structures */
 /*@{*/
 
