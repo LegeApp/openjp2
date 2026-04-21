@@ -55,25 +55,23 @@ Forward lazy transform (horizontal)
 /* Forward lazy transform (horizontal).  */
 
 pub(super) fn dwt_encode_stepsize(
-    mut stepsize: i32,
-    mut numbps: i32,
-    mut bandno_stepsize: *mut opj_stepsize_t,
+    stepsize: i32,
+    numbps: i32,
+    bandno_stepsize: *mut opj_stepsize_t,
 ) {
     unsafe {
-        let mut p: i32 = 0;
-        let mut n: i32 = 0;
-        p = opj_int_floorlog2(stepsize) - 13i32;
-        n = 11i32 - opj_int_floorlog2(stepsize);
+        let p = opj_int_floorlog2(stepsize) - 13;
+        let n = 11 - opj_int_floorlog2(stepsize);
         (*bandno_stepsize).mant = if n < 0i32 {
             (stepsize) >> -n
         } else {
             (stepsize) << n
-        } & 0x7ffi32;
+        } & 0x7ff;
         (*bandno_stepsize).expn = numbps - p;
     }
 }
 
-pub fn opj_dwt_getnorm(mut level: OPJ_UINT32, orient: OPJ_UINT32) -> OPJ_FLOAT64 {
+pub fn opj_dwt_getnorm(mut level: u32, orient: u32) -> f64 {
     /* FIXME ! This is just a band-aid to avoid a buffer overflow */
     /* but the array should really be extended up to 33 resolution levels */
     /* See https://github.com/uclouvain/openjpeg/issues/493 */
@@ -88,7 +86,7 @@ pub fn opj_dwt_getnorm(mut level: OPJ_UINT32, orient: OPJ_UINT32) -> OPJ_FLOAT64
 /* <summary>                             */
 /* Forward 9-7 wavelet transform in 2-D. */
 
-pub fn opj_dwt_getnorm_real(mut level: OPJ_UINT32, orient: OPJ_UINT32) -> OPJ_FLOAT64 {
+pub fn opj_dwt_getnorm_real(mut level: u32, orient: u32) -> f64 {
     /* FIXME ! This is just a band-aid to avoid a buffer overflow */
     /* but the array should really be extended up to 33 resolution levels */
     /* See https://github.com/uclouvain/openjpeg/issues/493 */
@@ -100,21 +98,14 @@ pub fn opj_dwt_getnorm_real(mut level: OPJ_UINT32, orient: OPJ_UINT32) -> OPJ_FL
     dwt_norms_real[orient as usize][level as usize]
 }
 
-pub(crate) fn opj_dwt_calc_explicit_stepsizes(mut tccp: *mut opj_tccp_t, mut prec: OPJ_UINT32) {
+pub(crate) fn opj_dwt_calc_explicit_stepsizes(tccp: *mut opj_tccp_t, prec: u32) {
     unsafe {
-        let mut numbands: OPJ_UINT32 = 0;
-        let mut bandno: OPJ_UINT32 = 0;
-        numbands = (3u32)
+        let numbands = 3u32
             .wrapping_mul((*tccp).numresolutions)
             .wrapping_sub(2u32);
-        bandno = 0 as OPJ_UINT32;
+        let mut bandno = 0u32;
         while bandno < numbands {
-            let mut stepsize: OPJ_FLOAT64 = 0.;
-            let mut resno: OPJ_UINT32 = 0;
-            let mut level: OPJ_UINT32 = 0;
-            let mut orient: OPJ_UINT32 = 0;
-            let mut gain: OPJ_UINT32 = 0;
-            resno = if bandno == 0u32 {
+            let resno = if bandno == 0 {
                 0u32
             } else {
                 bandno
@@ -122,7 +113,7 @@ pub(crate) fn opj_dwt_calc_explicit_stepsizes(mut tccp: *mut opj_tccp_t, mut pre
                     .wrapping_div(3u32)
                     .wrapping_add(1u32)
             };
-            orient = if bandno == 0u32 {
+            let orient = if bandno == 0 {
                 0u32
             } else {
                 bandno
@@ -130,27 +121,25 @@ pub(crate) fn opj_dwt_calc_explicit_stepsizes(mut tccp: *mut opj_tccp_t, mut pre
                     .wrapping_rem(3u32)
                     .wrapping_add(1u32)
             };
-            level = (*tccp)
+            let level = (*tccp)
                 .numresolutions
                 .wrapping_sub(1u32)
                 .wrapping_sub(resno);
-            gain = if (*tccp).qmfbid == 0u32 {
-                0i32
-            } else if orient == 0u32 {
-                0i32
-            } else if orient == 1u32 || orient == 2u32 {
-                1i32
+            let gain = if (*tccp).qmfbid == 0 || orient == 0 {
+                0u32
+            } else if orient == 1 || orient == 2 {
+                1u32
             } else {
-                2i32
-            } as OPJ_UINT32;
-            if (*tccp).qntsty == 0u32 {
-                stepsize = 1.0f64
+                2u32
+            };
+            let stepsize = if (*tccp).qntsty == 0 {
+                1.0
             } else {
-                let mut norm = opj_dwt_getnorm_real(level, orient);
-                stepsize = ((1i32) << gain) as core::ffi::c_double / norm
-            }
+                let norm = opj_dwt_getnorm_real(level, orient);
+                ((1u32) << gain) as f64 / norm
+            };
             dwt_encode_stepsize(
-                (stepsize * 8192.0f64).floor() as i32,
+                (stepsize * 8192.0).floor() as i32,
                 prec.wrapping_add(gain) as i32,
                 &mut *(*tccp).stepsizes.as_mut_ptr().offset(bandno as isize),
             );
