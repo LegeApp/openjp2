@@ -14,10 +14,10 @@ use super::layout::*;
 use super::real97::*;
 use super::partial::*;
 
+/// Core encode procedure using enum dispatch instead of function pointers
 pub(super) fn opj_dwt_encode_procedure(
     mut tilec: *mut opj_tcd_tilecomp_t,
-    mut p_encode_and_deinterleave_v: opj_encode_and_deinterleave_v_fnptr_type,
-    mut p_encode_and_deinterleave_h_one_row: opj_encode_and_deinterleave_h_one_row_fnptr_type,
+    transform: DwtTransform,
 ) -> OPJ_BOOL {
     unsafe {
         let mut i: OPJ_INT32 = 0;
@@ -46,14 +46,14 @@ pub(super) fn opj_dwt_encode_procedure(
         /* in that case, so do not error out */
         if l_elems != 0 && bj.is_null() {
             return 0i32;
-        } /* width of the resolution level computed   */
-        i = l; /* height of the resolution level computed  */
+        }
+        i = l;
         loop {
-            let fresh50 = i; /* width of the resolution level once lower than computed one                                       */
-            i -= 1; /* height of the resolution level once lower than computed one                                      */
+            let fresh50 = i;
+            i -= 1;
             if fresh50 == 0 {
-                break; /* 0 = non inversion on horizontal filtering 1 = inversion between low-pass and high-pass filtering */
-            } /* 0 = non inversion on vertical filtering 1 = inversion between low-pass and high-pass filtering   */
+                break;
+            }
             let mut j: OPJ_UINT32 = 0;
             let mut rw: OPJ_UINT32 = 0;
             let mut rh: OPJ_UINT32 = 0;
@@ -63,39 +63,81 @@ pub(super) fn opj_dwt_encode_procedure(
             rh = ((*l_cur_res).y1 - (*l_cur_res).y0) as OPJ_UINT32;
             cas_row = (*l_cur_res).x0 & 1i32;
             cas_col = (*l_cur_res).y0 & 1i32;
-            /* Perform vertical pass */
+
+            /* Perform vertical pass - dispatch based on transform type */
             j = 0 as OPJ_UINT32;
             while j + NB_ELTS_V8 - 1 < rw {
-                p_encode_and_deinterleave_v.expect("non-null function pointer")(
-                    tiledp.offset(j as isize) as *mut core::ffi::c_void,
-                    bj as *mut core::ffi::c_void,
-                    rh,
-                    (cas_col == 0i32) as core::ffi::c_int,
-                    w,
-                    NB_ELTS_V8,
-                );
+                match transform {
+                    DwtTransform::Integer53 => {
+                        opj_dwt_encode_and_deinterleave_v(
+                            tiledp.offset(j as isize) as *mut core::ffi::c_void,
+                            bj as *mut core::ffi::c_void,
+                            rh,
+                            (cas_col == 0i32) as core::ffi::c_int,
+                            w,
+                            NB_ELTS_V8,
+                        );
+                    }
+                    DwtTransform::Real97 => {
+                        opj_dwt_encode_and_deinterleave_v_real(
+                            tiledp.offset(j as isize) as *mut core::ffi::c_void,
+                            bj as *mut core::ffi::c_void,
+                            rh,
+                            (cas_col == 0i32) as core::ffi::c_int,
+                            w,
+                            NB_ELTS_V8,
+                        );
+                    }
+                }
                 j += NB_ELTS_V8;
             }
             if j < rw {
-                p_encode_and_deinterleave_v.expect("non-null function pointer")(
-                    tiledp.offset(j as isize) as *mut core::ffi::c_void,
-                    bj as *mut core::ffi::c_void,
-                    rh,
-                    (cas_col == 0i32) as core::ffi::c_int,
-                    w,
-                    rw.wrapping_sub(j),
-                );
+                match transform {
+                    DwtTransform::Integer53 => {
+                        opj_dwt_encode_and_deinterleave_v(
+                            tiledp.offset(j as isize) as *mut core::ffi::c_void,
+                            bj as *mut core::ffi::c_void,
+                            rh,
+                            (cas_col == 0i32) as core::ffi::c_int,
+                            w,
+                            rw.wrapping_sub(j),
+                        );
+                    }
+                    DwtTransform::Real97 => {
+                        opj_dwt_encode_and_deinterleave_v_real(
+                            tiledp.offset(j as isize) as *mut core::ffi::c_void,
+                            bj as *mut core::ffi::c_void,
+                            rh,
+                            (cas_col == 0i32) as core::ffi::c_int,
+                            w,
+                            rw.wrapping_sub(j),
+                        );
+                    }
+                }
             }
-            /* Perform horizontal pass */
-            j = 0 as OPJ_UINT32; /* this can overflow */
+
+            /* Perform horizontal pass - dispatch based on transform type */
+            j = 0 as OPJ_UINT32;
             while j < rh {
                 let mut aj = tiledp.offset(j.wrapping_mul(w) as isize);
-                p_encode_and_deinterleave_h_one_row.expect("non-null function pointer")(
-                    aj as *mut core::ffi::c_void,
-                    bj as *mut core::ffi::c_void,
-                    rw,
-                    if cas_row == 0i32 { 1i32 } else { 0i32 },
-                );
+                match transform {
+                    DwtTransform::Integer53 => {
+                        opj_dwt_encode_and_deinterleave_h_one_row(
+                            aj as *mut core::ffi::c_void,
+                            bj as *mut core::ffi::c_void,
+                            rw,
+                            if cas_row == 0i32 { 1i32 } else { 0i32 },
+                        );
+                    }
+                    DwtTransform::Real97 => {
+                        opj_dwt_encode_and_deinterleave_h_one_row_real(
+                            aj as *mut core::ffi::c_void,
+                            bj as *mut core::ffi::c_void,
+                            rw,
+                            if cas_row == 0i32 { 1i32 } else { 0i32 },
+                        );
+                    }
+                }
                 j += 1;
             }
             l_cur_res = l_last_res;
@@ -109,30 +151,8 @@ pub(super) fn opj_dwt_encode_procedure(
 /* Forward 5-3 wavelet transform in 2-D. */
 /* </summary>                           */
 
-pub(crate) fn opj_dwt_encode(mut tilec: *mut opj_tcd_tilecomp_t) -> OPJ_BOOL {
-    opj_dwt_encode_procedure(
-        tilec,
-        Some(
-            opj_dwt_encode_and_deinterleave_v
-                as unsafe extern "C" fn(
-                    _: *mut core::ffi::c_void,
-                    _: *mut core::ffi::c_void,
-                    _: OPJ_UINT32,
-                    _: OPJ_BOOL,
-                    _: OPJ_UINT32,
-                    _: OPJ_UINT32,
-                ) -> (),
-        ),
-        Some(
-            opj_dwt_encode_and_deinterleave_h_one_row
-                as unsafe extern "C" fn(
-                    _: *mut core::ffi::c_void,
-                    _: *mut core::ffi::c_void,
-                    _: OPJ_UINT32,
-                    _: OPJ_BOOL,
-                ) -> (),
-        ),
-    )
+pub(crate) fn opj_dwt_encode(tilec: *mut opj_tcd_tilecomp_t) -> OPJ_BOOL {
+    opj_dwt_encode_procedure(tilec, DwtTransform::Integer53)
 }
 
 pub(crate) fn opj_dwt_decode(
@@ -151,30 +171,8 @@ pub(crate) fn opj_dwt_decode(
 /* Get norm of 5-3 wavelet. */
 /* </summary>               */
 
-pub(crate) fn opj_dwt_encode_real(mut tilec: *mut opj_tcd_tilecomp_t) -> OPJ_BOOL {
-    opj_dwt_encode_procedure(
-        tilec,
-        Some(
-            opj_dwt_encode_and_deinterleave_v_real
-                as unsafe extern "C" fn(
-                    _: *mut core::ffi::c_void,
-                    _: *mut core::ffi::c_void,
-                    _: OPJ_UINT32,
-                    _: OPJ_BOOL,
-                    _: OPJ_UINT32,
-                    _: OPJ_UINT32,
-                ) -> (),
-        ),
-        Some(
-            opj_dwt_encode_and_deinterleave_h_one_row_real
-                as unsafe extern "C" fn(
-                    _: *mut core::ffi::c_void,
-                    _: *mut core::ffi::c_void,
-                    _: OPJ_UINT32,
-                    _: OPJ_BOOL,
-                ) -> (),
-        ),
-    )
+pub(crate) fn opj_dwt_encode_real(tilec: *mut opj_tcd_tilecomp_t) -> OPJ_BOOL {
+    opj_dwt_encode_procedure(tilec, DwtTransform::Real97)
 }
 
 /* <summary>                */

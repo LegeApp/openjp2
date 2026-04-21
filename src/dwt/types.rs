@@ -10,6 +10,24 @@ extern "C" {
     ) -> *mut core::ffi::c_void;
 }
 
+// ============================================================================
+// DWT Transform Dispatch (replaces function pointers with enum)
+// ============================================================================
+
+/// Specifies which DWT transform variant to use during encode
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum DwtTransform {
+    /// 5-3 integer transform (lossless)
+    Integer53,
+    /// 9-7 float transform (lossy)
+    Real97,
+}
+
+// ============================================================================
+// Legacy function pointer types (deprecated, kept for transition)
+// ============================================================================
+
+#[deprecated(note = "Use DwtTransform enum instead")]
 pub type opj_encode_and_deinterleave_h_one_row_fnptr_type = Option<
     unsafe extern "C" fn(
         _: *mut core::ffi::c_void,
@@ -19,9 +37,7 @@ pub type opj_encode_and_deinterleave_h_one_row_fnptr_type = Option<
     ) -> (),
 >;
 
-/* Forward transform, for the vertical pass, processing cols columns */
-/* where cols <= NB_ELTS_V8 */
-/* Where void* is a OPJ_INT32* for 5x3 and OPJ_FLOAT32* for 9x7 */
+#[deprecated(note = "Use DwtTransform enum instead")]
 pub type opj_encode_and_deinterleave_v_fnptr_type = Option<
     unsafe extern "C" fn(
         _: *mut core::ffi::c_void,
