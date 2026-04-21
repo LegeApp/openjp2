@@ -142,17 +142,22 @@ fn opj_tcd_dwt_decode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
 }
 fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr) -> OPJ_BOOL {
     unsafe {
-        let mut l_tcp = p_tcd.tcp;
-        let mut l_tile_comp = p_tcd.tcd_image.tiles.comps;
+        let l_tcp = p_tcd.tcp;
+        let numcomps = p_tcd.tcd_image.tiles.numcomps as usize;
+        let tile_comps = std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps);
+        let image_comps = std::slice::from_raw_parts_mut((*p_tcd.image).comps, numcomps);
+        if tile_comps.is_empty() || image_comps.is_empty() {
+            return 1i32;
+        }
+        let first_tile_comp = &tile_comps[0];
         let mut l_samples: OPJ_SIZE_T = 0;
-        let mut i: OPJ_UINT32 = 0;
         if (*l_tcp).mct == 0u32 || !p_tcd.used_component.is_null() {
             return 1i32;
         }
         if p_tcd.whole_tile_decoding != 0 {
-            let mut res_comp0 = (*p_tcd.tcd_image.tiles.comps.offset(0))
+            let mut res_comp0 = tile_comps[0]
                 .resolutions
-                .offset((*l_tile_comp).minimum_num_resolutions as isize)
+                .offset(first_tile_comp.minimum_num_resolutions as isize)
                 .offset(-1);
             /* A bit inefficient: we process more data than needed if */
             /* resno_decoded < l_tile_comp->minimum_num_resolutions-1, */
@@ -160,10 +165,10 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
             l_samples = (((*res_comp0).x1 - (*res_comp0).x0) as OPJ_SIZE_T)
                 .wrapping_mul(((*res_comp0).y1 - (*res_comp0).y0) as OPJ_SIZE_T);
             if p_tcd.tcd_image.tiles.numcomps >= 3u32
-                && ((*l_tile_comp).minimum_num_resolutions
-                    != (*p_tcd.tcd_image.tiles.comps.offset(1)).minimum_num_resolutions
-                    || (*l_tile_comp).minimum_num_resolutions
-                        != (*p_tcd.tcd_image.tiles.comps.offset(2)).minimum_num_resolutions)
+                && (first_tile_comp.minimum_num_resolutions
+                    != tile_comps[1].minimum_num_resolutions
+                    || first_tile_comp.minimum_num_resolutions
+                        != tile_comps[2].minimum_num_resolutions)
             {
                 event_msg!(
                     p_manager,
@@ -173,19 +178,17 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
                 return 0i32;
             }
             if p_tcd.tcd_image.tiles.numcomps >= 3u32 {
-                let mut res_comp1 = (*p_tcd.tcd_image.tiles.comps.offset(1))
+                let mut res_comp1 = tile_comps[1]
                     .resolutions
-                    .offset((*l_tile_comp).minimum_num_resolutions as isize)
+                    .offset(first_tile_comp.minimum_num_resolutions as isize)
                     .offset(-1);
-                let mut res_comp2 = (*p_tcd.tcd_image.tiles.comps.offset(2))
+                let mut res_comp2 = tile_comps[2]
                     .resolutions
-                    .offset((*l_tile_comp).minimum_num_resolutions as isize)
+                    .offset(first_tile_comp.minimum_num_resolutions as isize)
                     .offset(-1);
                 /* testcase 1336.pdf.asan.47.376 */
-                if (*(*p_tcd.image).comps.offset(0)).resno_decoded
-                    != (*(*p_tcd.image).comps.offset(1)).resno_decoded
-                    || (*(*p_tcd.image).comps.offset(0)).resno_decoded
-                        != (*(*p_tcd.image).comps.offset(2)).resno_decoded
+                if image_comps[0].resno_decoded != image_comps[1].resno_decoded
+                    || image_comps[0].resno_decoded != image_comps[2].resno_decoded
                     || (((*res_comp1).x1 - (*res_comp1).x0) as OPJ_SIZE_T)
                         .wrapping_mul(((*res_comp1).y1 - (*res_comp1).y0) as OPJ_SIZE_T)
                         != l_samples
@@ -202,25 +205,23 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
                 }
             }
         } else {
-            let mut res_comp0_0 = (*p_tcd.tcd_image.tiles.comps.offset(0))
+            let mut res_comp0_0 = tile_comps[0]
                 .resolutions
-                .offset((*(*p_tcd.image).comps.offset(0)).resno_decoded as isize);
+                .offset(image_comps[0].resno_decoded as isize);
             l_samples = ((*res_comp0_0).win_x1.wrapping_sub((*res_comp0_0).win_x0) as OPJ_SIZE_T)
                 .wrapping_mul(
                     (*res_comp0_0).win_y1.wrapping_sub((*res_comp0_0).win_y0) as OPJ_SIZE_T
                 );
             if p_tcd.tcd_image.tiles.numcomps >= 3u32 {
-                let mut res_comp1_0 = (*p_tcd.tcd_image.tiles.comps.offset(1))
+                let mut res_comp1_0 = tile_comps[1]
                     .resolutions
-                    .offset((*(*p_tcd.image).comps.offset(1)).resno_decoded as isize);
-                let mut res_comp2_0 = (*p_tcd.tcd_image.tiles.comps.offset(2))
+                    .offset(image_comps[1].resno_decoded as isize);
+                let mut res_comp2_0 = tile_comps[2]
                     .resolutions
-                    .offset((*(*p_tcd.image).comps.offset(2)).resno_decoded as isize);
+                    .offset(image_comps[2].resno_decoded as isize);
                 /* testcase 1336.pdf.asan.47.376 */
-                if (*(*p_tcd.image).comps.offset(0)).resno_decoded
-                    != (*(*p_tcd.image).comps.offset(1)).resno_decoded
-                    || (*(*p_tcd.image).comps.offset(0)).resno_decoded
-                        != (*(*p_tcd.image).comps.offset(2)).resno_decoded
+                if image_comps[0].resno_decoded != image_comps[1].resno_decoded
+                    || image_comps[0].resno_decoded != image_comps[2].resno_decoded
                     || ((*res_comp1_0).win_x1.wrapping_sub((*res_comp1_0).win_x0) as OPJ_SIZE_T)
                         .wrapping_mul(
                             (*res_comp1_0).win_y1.wrapping_sub((*res_comp1_0).win_y0) as OPJ_SIZE_T
@@ -248,18 +249,12 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
                     return 1i32;
                 }
                 l_data_vec = vec![std::ptr::null_mut(); p_tcd.tcd_image.tiles.numcomps as usize];
-                let l_data = l_data_vec.as_mut_ptr();
-                i = 0 as OPJ_UINT32;
-                while i < p_tcd.tcd_image.tiles.numcomps {
+                for (dst, tile_comp) in l_data_vec.iter_mut().zip(tile_comps.iter()) {
                     if p_tcd.whole_tile_decoding != 0 {
-                        let fresh7 = &mut (*l_data.offset(i as isize));
-                        *fresh7 = (*l_tile_comp).data as *mut OPJ_BYTE
+                        *dst = tile_comp.data as *mut OPJ_BYTE;
                     } else {
-                        let fresh8 = &mut (*l_data.offset(i as isize));
-                        *fresh8 = (*l_tile_comp).data_win as *mut OPJ_BYTE
+                        *dst = tile_comp.data_win as *mut OPJ_BYTE;
                     }
-                    l_tile_comp = l_tile_comp.offset(1);
-                    i += 1;
                 }
                 let mct_result;
                 {
@@ -268,7 +263,7 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
                     mct_result = opj_mct_decode_custom(
                         (*l_tcp).m_mct_decoding_matrix.as_mut_ptr() as *mut OPJ_BYTE,
                         l_samples,
-                        l_data,
+                        l_data_vec.as_mut_ptr(),
                         p_tcd.tcd_image.tiles.numcomps,
                         (*(*p_tcd.image).comps).sgnd,
                     );
@@ -281,16 +276,16 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
                 let _span = Span::new(Section::Mct);
                 if p_tcd.whole_tile_decoding != 0 {
                     opj_mct_decode(
-                        (*p_tcd.tcd_image.tiles.comps.offset(0)).data,
-                        (*p_tcd.tcd_image.tiles.comps.offset(1)).data,
-                        (*p_tcd.tcd_image.tiles.comps.offset(2)).data,
+                        tile_comps[0].data,
+                        tile_comps[1].data,
+                        tile_comps[2].data,
                         l_samples,
                     );
                 } else {
                     opj_mct_decode(
-                        (*p_tcd.tcd_image.tiles.comps.offset(0)).data_win,
-                        (*p_tcd.tcd_image.tiles.comps.offset(1)).data_win,
-                        (*p_tcd.tcd_image.tiles.comps.offset(2)).data_win,
+                        tile_comps[0].data_win,
+                        tile_comps[1].data_win,
+                        tile_comps[2].data_win,
                         l_samples,
                     );
                 }
@@ -299,16 +294,16 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
                 let _span = Span::new(Section::Mct);
                 if p_tcd.whole_tile_decoding != 0 {
                     opj_mct_decode_real(
-                        (*p_tcd.tcd_image.tiles.comps.offset(0)).data as *mut OPJ_FLOAT32,
-                        (*p_tcd.tcd_image.tiles.comps.offset(1)).data as *mut OPJ_FLOAT32,
-                        (*p_tcd.tcd_image.tiles.comps.offset(2)).data as *mut OPJ_FLOAT32,
+                        tile_comps[0].data as *mut OPJ_FLOAT32,
+                        tile_comps[1].data as *mut OPJ_FLOAT32,
+                        tile_comps[2].data as *mut OPJ_FLOAT32,
                         l_samples,
                     );
                 } else {
                     opj_mct_decode_real(
-                        (*p_tcd.tcd_image.tiles.comps.offset(0)).data_win as *mut OPJ_FLOAT32,
-                        (*p_tcd.tcd_image.tiles.comps.offset(1)).data_win as *mut OPJ_FLOAT32,
-                        (*p_tcd.tcd_image.tiles.comps.offset(2)).data_win as *mut OPJ_FLOAT32,
+                        tile_comps[0].data_win as *mut OPJ_FLOAT32,
+                        tile_comps[1].data_win as *mut OPJ_FLOAT32,
+                        tile_comps[2].data_win as *mut OPJ_FLOAT32,
                         l_samples,
                     );
                 }

@@ -182,12 +182,15 @@ fn opj_tcd_dc_level_shift_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
 }
 fn opj_tcd_mct_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
     unsafe {
-        let mut l_tile_comp = p_tcd.tcd_image.tiles.comps;
-        let mut samples = (((*l_tile_comp).x1 - (*l_tile_comp).x0) as OPJ_SIZE_T)
-            .wrapping_mul(((*l_tile_comp).y1 - (*l_tile_comp).y0) as OPJ_SIZE_T);
-        let mut i: OPJ_UINT32 = 0;
-        let mut l_data = std::ptr::null_mut::<*mut OPJ_BYTE>();
-        let mut l_tcp = p_tcd.tcp;
+        let numcomps = p_tcd.tcd_image.tiles.numcomps as usize;
+        let tile_comps = std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps);
+        if tile_comps.is_empty() {
+            return 1i32;
+        }
+        let first_tile_comp = &mut tile_comps[0];
+        let samples = ((first_tile_comp.x1 - first_tile_comp.x0) as OPJ_SIZE_T)
+            .wrapping_mul((first_tile_comp.y1 - first_tile_comp.y0) as OPJ_SIZE_T);
+        let l_tcp = p_tcd.tcp;
         if (*p_tcd.tcp).mct == 0 {
             return 1i32;
         }
@@ -197,18 +200,13 @@ fn opj_tcd_mct_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
             }
             let mut l_data_vec: Vec<*mut OPJ_BYTE> =
                 vec![std::ptr::null_mut(); p_tcd.tcd_image.tiles.numcomps as usize];
-            l_data = l_data_vec.as_mut_ptr();
-            i = 0 as OPJ_UINT32;
-            while i < p_tcd.tcd_image.tiles.numcomps {
-                let fresh9 = &mut (*l_data.offset(i as isize));
-                *fresh9 = (*l_tile_comp).data as *mut OPJ_BYTE;
-                l_tile_comp = l_tile_comp.offset(1);
-                i += 1;
+            for (dst, tile_comp) in l_data_vec.iter_mut().zip(tile_comps.iter()) {
+                *dst = tile_comp.data as *mut OPJ_BYTE;
             }
             if opj_mct_encode_custom(
                 (*p_tcd.tcp).m_mct_coding_matrix.as_mut_ptr() as *mut OPJ_BYTE,
                 samples,
-                l_data,
+                l_data_vec.as_mut_ptr(),
                 p_tcd.tcd_image.tiles.numcomps,
                 (*(*p_tcd.image).comps).sgnd,
             ) == 0
@@ -217,16 +215,16 @@ fn opj_tcd_mct_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
             }
         } else if (&(*l_tcp).tccps)[0].qmfbid == 0u32 {
             opj_mct_encode_real(
-                (*p_tcd.tcd_image.tiles.comps.offset(0)).data as *mut OPJ_FLOAT32,
-                (*p_tcd.tcd_image.tiles.comps.offset(1)).data as *mut OPJ_FLOAT32,
-                (*p_tcd.tcd_image.tiles.comps.offset(2)).data as *mut OPJ_FLOAT32,
+                tile_comps[0].data as *mut OPJ_FLOAT32,
+                tile_comps[1].data as *mut OPJ_FLOAT32,
+                tile_comps[2].data as *mut OPJ_FLOAT32,
                 samples,
             );
         } else {
             opj_mct_encode(
-                (*p_tcd.tcd_image.tiles.comps.offset(0)).data,
-                (*p_tcd.tcd_image.tiles.comps.offset(1)).data,
-                (*p_tcd.tcd_image.tiles.comps.offset(2)).data,
+                tile_comps[0].data,
+                tile_comps[1].data,
+                tile_comps[2].data,
                 samples,
             );
         }
