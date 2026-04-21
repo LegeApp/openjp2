@@ -397,6 +397,14 @@ fn encode_decode_roundtrip() {
 
     let (image_roundtrip, decode_roundtrip_ms) = decode_jp2_path(out_path);
     let (image_fixture_again, _) = decode_jp2_path(&fixture);
+    let roundtrip_jp2 = std::fs::read(out_path).expect("read roundtrip jp2");
+    let visual_dir = ensure_roundtrip_visual_dir();
+    write_roundtrip_visual_pair(
+        &visual_dir,
+        "test2_roundtrip_lossless",
+        &roundtrip_jp2,
+        image_roundtrip.as_ref(),
+    );
 
     eprintln!(
         "[roundtrip] test2.jp2: decode_fixture={decode_fixture_ms:.3} ms encode={encode_ms:.3} ms decode_roundtrip={decode_roundtrip_ms:.3} ms total={:.3} ms",
