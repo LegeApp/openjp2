@@ -221,6 +221,62 @@ pub(crate) fn sparse_array_read(
     true
 }
 
+fn sparse_array_required_len(
+    x0: u32,
+    y0: u32,
+    x1: u32,
+    y1: u32,
+    col_stride: u32,
+    line_stride: u32,
+) -> Option<usize> {
+    let width = x1.checked_sub(x0)?;
+    let height = y1.checked_sub(y0)?;
+    if width == 0 || height == 0 {
+        return Some(0);
+    }
+    let last_row = (height - 1) as usize;
+    let last_col = (width - 1) as usize;
+    last_row
+        .checked_mul(line_stride as usize)?
+        .checked_add(last_col.checked_mul(col_stride as usize)?)?
+        .checked_add(1)
+}
+
+pub(crate) fn sparse_array_read_f32(
+    sa: &SparseArray,
+    x0: u32,
+    y0: u32,
+    x1: u32,
+    y1: u32,
+    dest: &mut [f32],
+    dest_col_stride: u32,
+    dest_line_stride: u32,
+    forgiving: bool,
+) -> bool {
+    if !is_region_valid(sa, x0, y0, x1, y1) {
+        return forgiving;
+    }
+    let Some(required_len) =
+        sparse_array_required_len(x0, y0, x1, y1, dest_col_stride, dest_line_stride)
+    else {
+        return false;
+    };
+    if dest.len() < required_len {
+        return false;
+    }
+    sparse_array_read(
+        sa,
+        x0,
+        y0,
+        x1,
+        y1,
+        dest.as_mut_ptr() as *mut i32,
+        dest_col_stride,
+        dest_line_stride,
+        forgiving,
+    )
+}
+
 pub(crate) fn sparse_array_write(
     sa: &mut SparseArray,
     x0: u32,
@@ -314,4 +370,39 @@ pub(crate) fn sparse_array_write(
         y = y.wrapping_add(y_incr)
     }
     true
+}
+
+pub(crate) fn sparse_array_write_f32(
+    sa: &mut SparseArray,
+    x0: u32,
+    y0: u32,
+    x1: u32,
+    y1: u32,
+    src: &[f32],
+    src_col_stride: u32,
+    src_line_stride: u32,
+    forgiving: bool,
+) -> bool {
+    if !is_region_valid(sa, x0, y0, x1, y1) {
+        return forgiving;
+    }
+    let Some(required_len) =
+        sparse_array_required_len(x0, y0, x1, y1, src_col_stride, src_line_stride)
+    else {
+        return false;
+    };
+    if src.len() < required_len {
+        return false;
+    }
+    sparse_array_write(
+        sa,
+        x0,
+        y0,
+        x1,
+        y1,
+        src.as_ptr() as *const i32,
+        src_col_stride,
+        src_line_stride,
+        forgiving,
+    )
 }
