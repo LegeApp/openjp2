@@ -1127,6 +1127,22 @@ pub(crate) struct opj_tcd_tilecomp {
 pub(crate) type opj_tcd_tilecomp_t = opj_tcd_tilecomp;
 
 impl opj_tcd_tilecomp {
+    /// Resolutions as a shared slice (length = `self.numresolutions`).
+    pub(crate) fn resolutions_slice(&self) -> &[opj_tcd_resolution_t] {
+        if self.resolutions.is_null() || self.numresolutions == 0 {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(self.resolutions, self.numresolutions as usize) }
+    }
+
+    /// Resolutions as a mutable slice (length = `self.numresolutions`).
+    pub(crate) fn resolutions_slice_mut(&mut self) -> &mut [opj_tcd_resolution_t] {
+        if self.resolutions.is_null() || self.numresolutions == 0 {
+            return &mut [];
+        }
+        unsafe { std::slice::from_raw_parts_mut(self.resolutions, self.numresolutions as usize) }
+    }
+
     /// Returns `(resolutions, tile_data)` for 5-3 integer DWT encode.
     ///
     /// Concentrates the `from_raw_parts` calls needed to build a DWT encode view.
