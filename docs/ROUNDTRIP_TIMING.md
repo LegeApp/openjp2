@@ -1249,3 +1249,21 @@ Change vs previous: Decode fixture -35.38%, re-encode -28.65%, decode round-trip
 | **Total** | 252.101 ms |
 
 Change vs previous: Decode fixture +166.22%, re-encode +111.03%, decode round-trip +35.57%, total +100.34%.
+
+<!-- roundtrip-timing-sig:38.347|42.161|32.413|112.921|d8cfe2769987 -->
+
+### Snapshot: 2026-04-21 11:28:27 -07:00
+
+| Field | Value |
+|-------|-------|
+| **Git commit** | `d8cfe2769987` |
+| **Commit date (author)** | `2026-04-21 11:18:47 -0700` |
+| **Recorded at (system time)** | `2026-04-21 11:28:27 -07:00` |
+| **Test** | `encode_decode_roundtrip` |
+| **Fixture** | `tests/test2.jp2` (see `tests/README.md`) |
+| **Decode fixture** | 38.347 ms |
+| **Re-encode** | 42.161 ms |
+| **Decode round-trip** | 32.413 ms |
+| **Total** | 112.921 ms |
+
+Change vs previous: Decode fixture -62.05%, re-encode -52.76%, decode round-trip -47.56%, total -55.21%.

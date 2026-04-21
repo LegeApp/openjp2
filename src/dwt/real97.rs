@@ -169,19 +169,16 @@ pub(super) fn encode_and_deinterleave_v_real_safe(
         return;
     }
 
-    // Phase 1: interleave columns from tile into packed tmp buffer
-    // This is a simplified version - for now we'll delegate to the unsafe version
-    // TODO: Implement fully safe version
-    unsafe {
-        opj_dwt_encode_and_deinterleave_v_real(
-            array.as_mut_ptr() as *mut core::ffi::c_void,
-            tmp.as_mut_ptr() as *mut core::ffi::c_void,
-            height as u32,
-            if even { 1 } else { 0 },
-            stride_width as u32,
-            cols as u32,
-        );
-    }
+    // Phase 1: gather cols columns from tile rows into packed tmp buffer
+    fetch_cols_vertical_pass_f32(array, tmp, height, stride_width, cols);
+
+    // Phase 2: forward 9-7 transform on the packed buffer
+    let nb = NB_ELTS_V8 as usize;
+    v8_encode_1_real_safe(&mut tmp[..height * nb], dn as usize, sn as usize, even);
+
+    // Phase 3: scatter packed result back into tile column layout
+    let cas = if even { 0 } else { 1 };
+    deinterleave_v_cols_f32(tmp, array, dn as usize, sn as usize, stride_width, cas, cols);
 }
 
 // ============================================================================
@@ -367,7 +364,7 @@ fn v8_decode_safe(
 
     // Step 1: scale low-pass (a) and high-pass (b) bands
     v8_decode_step1_safe(buf, a * nb, win_l_x0, win_l_x1, dwt_K);
-    v8_decode_step1_safe(buf, b * nb, win_h_x0, win_h_x1, twdwt_invK);
+    v8_decode_step1_safe(buf, b * nb, win_h_x0, win_h_x1, dwt_invK);
 
     // Four inverse lifting steps (delta → gamma → beta → alpha)
     v8_decode_step2_safe(
@@ -528,33 +525,16 @@ pub(super) unsafe fn opj_dwt_encode_and_deinterleave_v_real(
     stride_width: OPJ_UINT32,
     cols: OPJ_UINT32,
 ) {
-    let array = arrayIn as *mut OPJ_FLOAT32;
-    let sn = (height.wrapping_add(if even != 0 { 1 } else { 0 }) >> 1) as i32;
-    let dn = height.wrapping_sub(sn as OPJ_UINT32) as i32;
-    if height == 1 {
-        return;
-    }
-
-    // Phase 1: gather cols columns from tile rows into packed tmp buffer
-    opj_dwt_fetch_cols_vertical_pass(arrayIn, tmpIn, height, stride_width, cols);
-
-    // Phase 2: run safe 1-D forward transform on the packed buffer
-    // tmp layout: height groups of NB_ELTS_V8 f32s, interleaved even/odd at stride 2*NB
     let nb = NB_ELTS_V8 as usize;
-    let tmp_slice = std::slice::from_raw_parts_mut(tmpIn as *mut f32, height as usize * nb);
-    v8_encode_1_real_safe(tmp_slice, dn as usize, sn as usize, even != 0);
-
-    // Phase 3: scatter packed result back into tile column layout
-    let cas = if even != 0 { 0i32 } else { 1i32 };
-    opj_dwt_deinterleave_v_cols(
-        tmpIn as *mut OPJ_INT32,
-        array as *mut OPJ_INT32,
-        dn,
-        sn,
-        stride_width,
-        cas,
-        cols,
+    let height = height as usize;
+    let stride_width = stride_width as usize;
+    let cols = cols as usize;
+    let array = std::slice::from_raw_parts_mut(
+        arrayIn as *mut f32,
+        (height.saturating_sub(1)) * stride_width + cols,
     );
+    let tmp = std::slice::from_raw_parts_mut(tmpIn as *mut f32, height * nb);
+    encode_and_deinterleave_v_real_safe(array, tmp, height, even != 0, stride_width, cols);
 }
 
 /* <summary>                            */
@@ -1053,7 +1033,20 @@ pub(super) fn opj_dwt_decode_partial_97(
         if (*tr_max).x0 == (*tr_max).x1 || (*tr_max).y0 == (*tr_max).y1 {
             return 1i32;
         }
-        let mut sa = if let Some(sa) = opj_dwt_init_sparse_array(tilec, numres) {
+        let tmp_view = DwtTileCompView {
+            x0: (*tilec).x0 as u32,
+            y0: (*tilec).y0 as u32,
+            x1: (*tilec).x1 as u32,
+            y1: (*tilec).y1 as u32,
+            win_x0: (*tilec).win_x0,
+            win_y0: (*tilec).win_y0,
+            win_x1: (*tilec).win_x1,
+            win_y1: (*tilec).win_y1,
+            num_resolutions: numres,
+            resolutions: std::slice::from_raw_parts((*tilec).resolutions, numres as usize),
+            data: DwtCompData::Empty,
+        };
+        let mut sa = if let Some(sa) = dwt_init_sparse_array(&tmp_view, numres) {
             sa
         } else {
             return 0i32;
@@ -1118,7 +1111,7 @@ pub(super) fn opj_dwt_decode_partial_97(
             v.cas = (*tr).y0 % 2i32;
             /* Get the subband coordinates for the window of interest */
             /* LL band */
-            let (win_ll_x0, win_ll_y0, win_ll_x1, win_ll_y1) = dwt_band_coordinates(
+            let (mut win_ll_x0, mut win_ll_y0, mut win_ll_x1, mut win_ll_y1) = dwt_band_coordinates(
                 (*tilec).numresolutions,
                 resno,
                 0,
@@ -1128,8 +1121,8 @@ pub(super) fn opj_dwt_decode_partial_97(
                 win_tcy1,
             );
             /* HL band */
-            let (win_hl_x0, _win_hl_y0, win_hl_x1, _win_hl_y1) = dwt_band_coordinates(
-                (*tilec).num_resolutions,
+            let (mut win_hl_x0, _win_hl_y0, mut win_hl_x1, _win_hl_y1) = dwt_band_coordinates(
+                (*tilec).numresolutions,
                 resno,
                 1,
                 win_tcx0,
@@ -1138,8 +1131,8 @@ pub(super) fn opj_dwt_decode_partial_97(
                 win_tcy1,
             );
             /* LH band */
-            let (_win_lh_x0, win_lh_y0, _win_lh_x1, win_lh_y1) = dwt_band_coordinates(
-                (*tilec).num_resolutions,
+            let (_win_lh_x0, mut win_lh_y0, _win_lh_x1, mut win_lh_y1) = dwt_band_coordinates(
+                (*tilec).numresolutions,
                 resno,
                 2,
                 win_tcx0,

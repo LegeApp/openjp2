@@ -485,7 +485,7 @@ pub(super) fn dwt_decode_partial_tile(tile: DwtDecodeI32View<'_>, numres: u32) -
         return false;
     };
     if numres == 1u32 {
-        read_final_window_from_sparse_array_i32(&sa, tr_max, tile.data_win.as_mut_ptr());
+        read_final_window_from_sparse_array_i32(&sa, tr_max, tile.data_win);
         return true;
     }
     let h_count = dwt_max_resolution_slice(resolutions) as usize;
@@ -544,6 +544,6 @@ pub(super) fn dwt_decode_partial_tile(tile: DwtDecodeI32View<'_>, numres: u32) -
             return false;
         }
     }
-    read_final_window_from_sparse_array_i32(&sa, tr_max, tile.data_win.as_mut_ptr());
+    read_final_window_from_sparse_array_i32(&sa, tr_max, tile.data_win);
     true
 }

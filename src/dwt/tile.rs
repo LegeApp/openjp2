@@ -28,7 +28,7 @@ pub(super) fn dwt_encode_procedure(
         let l_elems = l_count * NB_ELTS_V8 as usize;
         match transform {
             DwtTransform::Integer53 => {
-                let tile = tile_i32_view(tilec, tile.num_resolutions, w * h);
+                let mut tile = tile_i32_view(tilec, tile.num_resolutions, w * h);
                 let tiledp = tile.data.as_mut_ptr();
                 let _bj_buf = AlignedVec::<OPJ_INT32>::new(l_elems, 32);
                 let bj = _bj_buf
@@ -82,7 +82,7 @@ pub(super) fn dwt_encode_procedure(
                 }
             }
             DwtTransform::Real97 => {
-                let tile = tile_f32_view(tilec, tile.num_resolutions, w * h);
+                let mut tile = tile_f32_view(tilec, tile.num_resolutions, w * h);
                 let tiledp = tile.data.as_mut_ptr() as *mut OPJ_INT32;
                 let _bj_buf = AlignedVec::<OPJ_FLOAT32>::new(l_elems, 32);
                 let bj = _bj_buf
@@ -234,8 +234,8 @@ pub(super) fn dwt_decode_tile(mut tile: DwtDecodeI32View<'_>, numres: u32) -> bo
 
 pub(crate) fn dwt_decode_real(p_tcd: &opj_tcd, tile: DwtDecodeF32View<'_>, numres: u32) -> bool {
     if p_tcd.whole_tile_decoding != 0 {
-        opj_dwt_decode_tile_97(tile, numres) != 0
+        opj_dwt_decode_tile_97(tile.tilec, numres) != 0
     } else {
-        opj_dwt_decode_partial_97(tile, numres) != 0
+        opj_dwt_decode_partial_97(tile.tilec, numres) != 0
     }
 }

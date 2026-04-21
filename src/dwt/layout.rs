@@ -105,6 +105,51 @@ pub(super) fn deinterleave_v_cols_i32(
     }
 }
 
+pub(super) fn fetch_cols_vertical_pass_f32(
+    array: &[f32],
+    tmp: &mut [f32],
+    height: usize,
+    stride_width: usize,
+    cols: usize,
+) {
+    let nb = NB_ELTS_V8 as usize;
+    debug_assert!(cols <= nb);
+    debug_assert!(tmp.len() >= height * nb);
+
+    for row in 0..height {
+        let src_base = row * stride_width;
+        let dst_base = row * nb;
+        tmp[dst_base..dst_base + cols].copy_from_slice(&array[src_base..src_base + cols]);
+        for lane in cols..nb {
+            tmp[dst_base + lane] = 0.0;
+        }
+    }
+}
+
+pub(super) fn deinterleave_v_cols_f32(
+    src: &[f32],
+    dst: &mut [f32],
+    dn: usize,
+    sn: usize,
+    stride_width: usize,
+    cas: usize,
+    cols: usize,
+) {
+    let nb = NB_ELTS_V8 as usize;
+    debug_assert!(cols <= nb);
+
+    for i in 0..sn {
+        let src_base = cas * nb + 2 * nb * i;
+        let dst_base = i * stride_width;
+        dst[dst_base..dst_base + cols].copy_from_slice(&src[src_base..src_base + cols]);
+    }
+    for i in 0..dn {
+        let src_base = (1 - cas) * nb + 2 * nb * i;
+        let dst_base = (sn + i) * stride_width;
+        dst[dst_base..dst_base + cols].copy_from_slice(&src[src_base..src_base + cols]);
+    }
+}
+
 pub(super) fn encode_and_deinterleave_v_i32_safe(
     array: &mut [i32],
     tmp: &mut [i32],
