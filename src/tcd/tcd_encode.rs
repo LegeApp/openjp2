@@ -252,25 +252,21 @@ fn opj_tcd_mct_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
 }
 fn opj_tcd_dwt_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
     unsafe {
-        let mut l_tile_comp = p_tcd.tcd_image.tiles.comps;
-        let mut l_tccp = (*p_tcd.tcp).tccps.as_mut_ptr();
-        let mut compno: OPJ_UINT32 = 0;
-        compno = 0 as OPJ_UINT32;
-        while compno < p_tcd.tcd_image.tiles.numcomps {
-            if (*l_tccp).qmfbid == 1u32 {
-                let tile_view = make_dwt_encode_i32_view(&mut *l_tile_comp);
+        let numcomps = p_tcd.tcd_image.tiles.numcomps as usize;
+        let tile_comps = std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps);
+        let tccps = std::slice::from_raw_parts_mut((*p_tcd.tcp).tccps.as_mut_ptr(), numcomps);
+        for (tile_comp, tccp) in tile_comps.iter_mut().zip(tccps.iter_mut()) {
+            if tccp.qmfbid == 1u32 {
+                let tile_view = make_dwt_encode_i32_view(tile_comp);
                 if !dwt_encode(tile_view) {
                     return 0i32;
                 }
-            } else if (*l_tccp).qmfbid == 0u32 {
-                let tile_view = make_dwt_encode_f32_view(&mut *l_tile_comp);
+            } else if tccp.qmfbid == 0u32 {
+                let tile_view = make_dwt_encode_f32_view(tile_comp);
                 if !dwt_encode_real(tile_view) {
                     return 0i32;
                 }
             }
-            l_tile_comp = l_tile_comp.offset(1);
-            l_tccp = l_tccp.offset(1);
-            compno += 1;
         }
         1i32
     }

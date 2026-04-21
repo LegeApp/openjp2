@@ -84,28 +84,31 @@ fn opj_tcd_t1_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr)
 }
 fn opj_tcd_dwt_decode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
     unsafe {
-        let mut compno: OPJ_UINT32 = 0;
-        let mut l_tile_comp = p_tcd.tcd_image.tiles.comps;
-        let mut l_tccp = (*p_tcd.tcp).tccps.as_mut_ptr();
-        let mut l_img_comp = (*p_tcd.image).comps;
-        compno = 0 as OPJ_UINT32;
-        while compno < p_tcd.tcd_image.tiles.numcomps {
-            if !(!p_tcd.used_component.is_null()
-                && *p_tcd.used_component.offset(compno as isize) == 0)
-            {
-                if (*l_tccp).qmfbid == 1u32 {
+        let numcomps = p_tcd.tcd_image.tiles.numcomps as usize;
+        let tile_comps = std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps);
+        let tccps = std::slice::from_raw_parts_mut((*p_tcd.tcp).tccps.as_mut_ptr(), numcomps);
+        let img_comps = std::slice::from_raw_parts_mut((*p_tcd.image).comps, numcomps);
+
+        for (compno, ((tile_comp, tccp), img_comp)) in tile_comps
+            .iter_mut()
+            .zip(tccps.iter_mut())
+            .zip(img_comps.iter_mut())
+            .enumerate()
+        {
+            if !(!p_tcd.used_component.is_null() && *p_tcd.used_component.add(compno) == 0) {
+                if tccp.qmfbid == 1u32 {
                     let dwt_result;
                     {
                         #[cfg(feature = "profiler")]
                         let _span = Span::new(Section::Dwt);
                         let tile_view = make_dwt_decode_i32_view(
-                            &mut *l_tile_comp,
-                            (*l_img_comp).resno_decoded.wrapping_add(1u32),
+                            tile_comp,
+                            img_comp.resno_decoded.wrapping_add(1u32),
                         );
                         dwt_result = dwt_decode(
                             p_tcd,
                             tile_view,
-                            (*l_img_comp).resno_decoded.wrapping_add(1u32),
+                            img_comp.resno_decoded.wrapping_add(1u32),
                         );
                     }
                     if !dwt_result {
@@ -117,13 +120,13 @@ fn opj_tcd_dwt_decode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
                         #[cfg(feature = "profiler")]
                         let _span = Span::new(Section::Dwt);
                         let tile_view = make_dwt_decode_f32_view(
-                            &mut *l_tile_comp,
-                            (*l_img_comp).resno_decoded.wrapping_add(1u32),
+                            tile_comp,
+                            img_comp.resno_decoded.wrapping_add(1u32),
                         );
                         dwt_result = dwt_decode_real(
                             p_tcd,
                             tile_view,
-                            (*l_img_comp).resno_decoded.wrapping_add(1u32),
+                            img_comp.resno_decoded.wrapping_add(1u32),
                         );
                     }
                     if !dwt_result {
@@ -131,10 +134,6 @@ fn opj_tcd_dwt_decode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
                     }
                 }
             }
-            compno = compno.wrapping_add(1);
-            l_tile_comp = l_tile_comp.offset(1);
-            l_img_comp = l_img_comp.offset(1);
-            l_tccp = l_tccp.offset(1)
         }
         1i32
     }
