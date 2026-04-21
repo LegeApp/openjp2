@@ -440,26 +440,34 @@ fn v8dwt_interleave_partial_h(
     remaining_height: u32,
 ) {
     for lane in 0..remaining_height {
+        let low_lane_ptr = {
+            let group = dwt.band_group_mut(true, dwt.win_l_x0);
+            group[lane as usize..].as_mut_ptr() as *mut i32
+        };
         let ret = sparse_array_read(
             sa,
             dwt.win_l_x0,
             sa_line + lane,
             dwt.win_l_x1,
             sa_line + lane + 1,
-            dwt.band_lane_ptr(true, dwt.win_l_x0, lane),
+            low_lane_ptr,
             2 * NB_ELTS_V8,
             0,
             true,
         );
         assert!(ret);
 
+        let high_lane_ptr = {
+            let group = dwt.band_group_mut(false, dwt.win_h_x0);
+            group[lane as usize..].as_mut_ptr() as *mut i32
+        };
         let ret = sparse_array_read(
             sa,
             dwt.sn as u32 + dwt.win_h_x0,
             sa_line + lane,
             dwt.sn as u32 + dwt.win_h_x1,
             sa_line + lane + 1,
-            dwt.band_lane_ptr(false, dwt.win_h_x0, lane),
+            high_lane_ptr,
             2 * NB_ELTS_V8,
             0,
             true,
@@ -494,26 +502,28 @@ fn v8dwt_interleave_partial_v(
     sa_col: u32,
     nb_elts_read: u32,
 ) {
+    let low_band_ptr = dwt.band_group_mut(true, dwt.win_l_x0).as_mut_ptr() as *mut i32;
     let ret = sparse_array_read(
         sa,
         sa_col,
         dwt.win_l_x0,
         sa_col + nb_elts_read,
         dwt.win_l_x1,
-        dwt.band_sample_ptr(true, dwt.win_l_x0),
+        low_band_ptr,
         1,
         2 * NB_ELTS_V8,
         true,
     );
     assert!(ret);
 
+    let high_band_ptr = dwt.band_group_mut(false, dwt.win_h_x0).as_mut_ptr() as *mut i32;
     let ret = sparse_array_read(
         sa,
         sa_col,
         dwt.sn as u32 + dwt.win_h_x0,
         sa_col + nb_elts_read,
         dwt.sn as u32 + dwt.win_h_x1,
-        dwt.band_sample_ptr(false, dwt.win_h_x0),
+        high_band_ptr,
         1,
         2 * NB_ELTS_V8,
         true,
@@ -729,13 +739,14 @@ fn decode_horizontal_partial_band(
             v8dwt_interleave_partial_h(dwt, sa, j, rows);
             v8dwt_decode(dwt);
             let block_end = j + rows;
+            let block_ptr = dwt.sample_group_mut(windows.tr_x0).as_mut_ptr() as *mut i32;
             if !sparse_array_write(
                 sa,
                 windows.tr_x0,
                 j,
                 windows.tr_x1,
                 block_end,
-                dwt.sample_ptr(windows.tr_x0),
+                block_ptr,
                 NB_ELTS_V8,
                 1,
                 true,
@@ -758,13 +769,14 @@ fn decode_vertical_partial_band(
         let cols = NB_ELTS_V8.min(windows.tr_x1 - j);
         v8dwt_interleave_partial_v(dwt, sa, j, cols);
         v8dwt_decode(dwt);
+        let block_ptr = dwt.sample_group_mut(windows.tr_y0).as_mut_ptr() as *mut i32;
         if !sparse_array_write(
             sa,
             j,
             windows.tr_y0,
             j + cols,
             windows.tr_y1,
-            dwt.sample_ptr(windows.tr_y0),
+            block_ptr,
             1,
             NB_ELTS_V8,
             true,

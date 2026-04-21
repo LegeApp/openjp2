@@ -310,23 +310,22 @@ impl<'a> V8DwtBufMut<'a> {
     }
 
     #[inline(always)]
-    pub fn sample_ptr(&mut self, sample: u32) -> *mut i32 {
-        self.group_mut(sample as usize).as_mut_ptr() as *mut i32
+    pub fn sample_group_mut(&mut self, sample: u32) -> &mut [OPJ_FLOAT32; NB_ELTS_V8 as usize] {
+        self.group_mut(sample as usize)
     }
 
     #[inline(always)]
-    pub fn band_sample_ptr(&mut self, low_band: bool, sample: u32) -> *mut i32 {
+    pub fn band_group_mut(
+        &mut self,
+        low_band: bool,
+        sample: u32,
+    ) -> &mut [OPJ_FLOAT32; NB_ELTS_V8 as usize] {
         let group = if low_band {
             self.cas as usize + 2 * sample as usize
         } else {
             (1 - self.cas) as usize + 2 * sample as usize
         };
-        self.group_mut(group).as_mut_ptr() as *mut i32
-    }
-
-    #[inline(always)]
-    pub fn band_lane_ptr(&mut self, low_band: bool, sample: u32, lane: u32) -> *mut i32 {
-        unsafe { self.band_sample_ptr(low_band, sample).add(lane as usize) }
+        self.group_mut(group)
     }
 }
 
