@@ -1,6 +1,6 @@
+use crate::coders::tgt::*;
 use crate::malloc::*;
 use crate::openjpeg::*;
-use crate::coders::tgt::*;
 
 use super::cblk::{opj_tcd_code_block_dec_deallocate, opj_tcd_code_block_enc_deallocate};
 

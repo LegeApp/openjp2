@@ -1,8 +1,8 @@
 //! Code-block allocation, teardown, and decoded tile size helpers.
 
-use alloc::vec::Vec;
 use crate::malloc::*;
 use crate::openjpeg::*;
+use alloc::vec::Vec;
 
 extern "C" {
     fn memset(_: *mut core::ffi::c_void, _: core::ffi::c_int, _: usize) -> *mut core::ffi::c_void;

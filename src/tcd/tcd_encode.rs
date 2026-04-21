@@ -258,11 +258,15 @@ fn opj_tcd_dwt_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
         compno = 0 as OPJ_UINT32;
         while compno < p_tcd.tcd_image.tiles.numcomps {
             if (*l_tccp).qmfbid == 1u32 {
-                if opj_dwt_encode(l_tile_comp) == 0 {
+                let tile_view = make_dwt_encode_i32_view(l_tile_comp);
+                if !dwt_encode(tile_view, l_tile_comp) {
                     return 0i32;
                 }
-            } else if (*l_tccp).qmfbid == 0u32 && opj_dwt_encode_real(l_tile_comp) == 0 {
-                return 0i32;
+            } else if (*l_tccp).qmfbid == 0u32 {
+                let tile_view = make_dwt_encode_f32_view(l_tile_comp);
+                if !dwt_encode_real(tile_view, l_tile_comp) {
+                    return 0i32;
+                }
             }
             l_tile_comp = l_tile_comp.offset(1);
             l_tccp = l_tccp.offset(1);

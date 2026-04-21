@@ -1,12 +1,14 @@
 use super::packet_len::*;
 use super::t2_types::*;
 use crate::coders::bio::BioWriter;
+use crate::coders::tgt::*;
 use crate::event::*;
 use crate::foundation::math::*;
 use crate::openjpeg::*;
-use crate::pi::{PacketCoord, PiIterators, FINAL_PASS, J2K_T2_MODE, THRESH_CALC, opj_get_encoding_packet_count};
+use crate::pi::{
+    opj_get_encoding_packet_count, PacketCoord, PiIterators, FINAL_PASS, J2K_T2_MODE, THRESH_CALC,
+};
 use crate::tcd::*;
-use crate::coders::tgt::*;
 
 extern "C" {
     fn memcpy(
@@ -49,10 +51,11 @@ pub(crate) fn opj_t2_encode_packets(
         } else {
             1u32
         };
-        let mut pis = match PiIterators::initialise_encode(l_image, l_cp, p_tile_no, p_t2_mode, p_manager) {
-            Some(p) => p,
-            None => return 0i32,
-        };
+        let mut pis =
+            match PiIterators::initialise_encode(l_image, l_cp, p_tile_no, p_t2_mode, p_manager) {
+                Some(p) => p,
+                None => return 0i32,
+            };
         *p_data_written = 0 as OPJ_UINT32;
         if p_t2_mode as core::ffi::c_uint == THRESH_CALC as core::ffi::c_uint {
             /* Calculating threshold */

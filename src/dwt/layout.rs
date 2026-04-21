@@ -1,318 +1,205 @@
-use crate::openjpeg::*;
 use super::types::*;
-
 
 /*
 ==========================================================
    DWT interface
 ==========================================================
 */
-/* * Process one line for the horizontal pass of the 5x3 forward transform */
-pub(super) unsafe fn opj_dwt_encode_and_deinterleave_h_one_row(
-    mut rowIn: *mut core::ffi::c_void,
-    mut tmpIn: *mut core::ffi::c_void,
-    mut width: OPJ_UINT32,
-    mut even: OPJ_BOOL,
+
+pub(super) fn encode_and_deinterleave_h_one_row_i32_safe(
+    row: &mut [i32],
+    tmp: &mut [i32],
+    even: bool,
 ) {
-    unsafe {
-        let mut row = rowIn as *mut OPJ_INT32;
-        let mut tmp = tmpIn as *mut OPJ_INT32;
-        let sn = (width.wrapping_add(if even != 0 { 1 } else { 0 }) >> 1i32) as OPJ_INT32;
-        let dn = width.wrapping_sub(sn as OPJ_UINT32) as OPJ_INT32;
-        if even != 0 {
-            if width > 1u32 {
-                let mut i: OPJ_INT32 = 0;
-                i = 0i32;
-                while i < sn - 1i32 {
-                    *tmp.offset((sn + i) as isize) = *row.offset((2i32 * i + 1i32) as isize)
-                        - ((*row.offset((i * 2i32) as isize)
-                            + *row.offset(((i + 1i32) * 2i32) as isize))
-                            >> 1i32);
-                    i += 1
-                }
-                if width.wrapping_rem(2u32) == 0u32 {
-                    *tmp.offset((sn + i) as isize) =
-                        *row.offset((2i32 * i + 1i32) as isize) - *row.offset((i * 2i32) as isize)
-                }
-                let fresh32 = &mut (*row.offset(0));
-                *fresh32 += (*tmp.offset(sn as isize) + *tmp.offset(sn as isize) + 2i32) >> 2i32;
-                i = 1i32;
-                while i < dn {
-                    *row.offset(i as isize) = *row.offset((2i32 * i) as isize)
-                        + ((*tmp.offset((sn + (i - 1i32)) as isize)
-                            + *tmp.offset((sn + i) as isize)
-                            + 2i32)
-                            >> 2i32);
-                    i += 1
-                }
-                if width.wrapping_rem(2u32) == 1u32 {
-                    *row.offset(i as isize) = *row.offset((2i32 * i) as isize)
-                        + ((*tmp.offset((sn + (i - 1i32)) as isize)
-                            + *tmp.offset((sn + (i - 1i32)) as isize)
-                            + 2i32)
-                            >> 2i32)
-                }
-                core::ptr::copy_nonoverlapping(tmp.offset(sn as isize), row.offset(sn as isize), dn as usize);
+    let width = row.len();
+    debug_assert!(tmp.len() >= width);
+
+    let sn = (width + if even { 1 } else { 0 }) >> 1;
+    let dn = width - sn;
+
+    if even {
+        if width > 1 {
+            for i in 0..sn.saturating_sub(1) {
+                tmp[sn + i] = row[2 * i + 1] - ((row[2 * i] + row[2 * (i + 1)]) >> 1);
             }
-        } else if width == 1u32 {
-            let fresh33 = &mut (*row.offset(0));
-            *fresh33 *= 2i32
-        } else {
-            let mut i_0: OPJ_INT32 = 0;
-            *tmp.offset(sn as isize) = *row.offset(0) - *row.offset(1);
-            i_0 = 1i32;
-            while i_0 < sn {
-                *tmp.offset((sn + i_0) as isize) = *row.offset((2i32 * i_0) as isize)
-                    - ((*row.offset((2i32 * i_0 + 1i32) as isize)
-                        + *row.offset((2i32 * (i_0 - 1i32) + 1i32) as isize))
-                        >> 1i32);
-                i_0 += 1
+            if width % 2 == 0 {
+                let i = sn - 1;
+                tmp[sn + i] = row[2 * i + 1] - row[2 * i];
             }
-            if width.wrapping_rem(2u32) == 1u32 {
-                *tmp.offset((sn + i_0) as isize) = *row.offset((2i32 * i_0) as isize)
-                    - *row.offset((2i32 * (i_0 - 1i32) + 1i32) as isize)
+
+            row[0] += (tmp[sn] + tmp[sn] + 2) >> 2;
+            for i in 1..dn {
+                row[i] = row[2 * i] + ((tmp[sn + i - 1] + tmp[sn + i] + 2) >> 2);
             }
-            i_0 = 0i32;
-            while i_0 < dn - 1i32 {
-                *row.offset(i_0 as isize) = *row.offset((2i32 * i_0 + 1i32) as isize)
-                    + ((*tmp.offset((sn + i_0) as isize)
-                        + *tmp.offset((sn + i_0 + 1i32) as isize)
-                        + 2i32)
-                        >> 2i32);
-                i_0 += 1
+            if width % 2 == 1 {
+                let i = dn - 1;
+                row[i] = row[2 * i] + ((tmp[sn + i - 1] + tmp[sn + i - 1] + 2) >> 2);
             }
-            if width.wrapping_rem(2u32) == 0u32 {
-                *row.offset(i_0 as isize) = *row.offset((2i32 * i_0 + 1i32) as isize)
-                    + ((*tmp.offset((sn + i_0) as isize) + *tmp.offset((sn + i_0) as isize) + 2i32)
-                        >> 2i32)
-            }
-            core::ptr::copy_nonoverlapping(tmp.offset(sn as isize), row.offset(sn as isize), dn as usize);
-        };
+            row[sn..sn + dn].copy_from_slice(&tmp[sn..sn + dn]);
+        }
+    } else if width == 1 {
+        row[0] *= 2;
+    } else {
+        tmp[sn] = row[0] - row[1];
+        for i in 1..sn {
+            tmp[sn + i] = row[2 * i] - ((row[2 * i + 1] + row[2 * (i - 1) + 1]) >> 1);
+        }
+        if width % 2 == 1 {
+            let i = sn;
+            tmp[sn + i] = row[2 * i] - row[2 * (i - 1) + 1];
+        }
+
+        for i in 0..dn.saturating_sub(1) {
+            row[i] = row[2 * i + 1] + ((tmp[sn + i] + tmp[sn + i + 1] + 2) >> 2);
+        }
+        if width % 2 == 0 {
+            let i = dn - 1;
+            row[i] = row[2 * i + 1] + ((tmp[sn + i] + tmp[sn + i] + 2) >> 2);
+        }
+        row[sn..sn + dn].copy_from_slice(&tmp[sn..sn + dn]);
     }
 }
 
-pub(super) fn opj_dwt_fetch_cols_vertical_pass(
-    mut arrayIn: *const core::ffi::c_void,
-    mut tmpOut: *mut core::ffi::c_void,
-    mut height: OPJ_UINT32,
-    mut stride_width: OPJ_UINT32,
-    mut cols: OPJ_UINT32,
+pub(super) fn fetch_cols_vertical_pass_i32(
+    array: &[i32],
+    tmp: &mut [i32],
+    height: usize,
+    stride_width: usize,
+    cols: usize,
 ) {
-    unsafe {
-        let mut array = arrayIn as *const OPJ_INT32;
-        let mut tmp = tmpOut as *mut OPJ_INT32;
-        if cols == NB_ELTS_V8 {
-            let mut k: OPJ_UINT32 = 0;
-            k = 0 as OPJ_UINT32;
-            while k < height {
-                core::ptr::copy_nonoverlapping(
-                    array.offset(k.wrapping_mul(stride_width) as isize),
-                    tmp.offset((NB_ELTS_V8 * k) as isize),
-                    NB_ELTS_V8 as usize,
-                );
-                k += 1;
-            }
-        } else {
-            let mut k_0: OPJ_UINT32 = 0;
-            k_0 = 0 as OPJ_UINT32;
-            while k_0 < height {
-                let mut c: OPJ_UINT32 = 0;
-                c = 0 as OPJ_UINT32;
-                while c < cols {
-                    *tmp.offset((NB_ELTS_V8 * k_0 + c) as isize) =
-                        *array.offset(c.wrapping_add(k_0.wrapping_mul(stride_width)) as isize);
-                    c += 1;
-                }
-                while c < NB_ELTS_V8 {
-                    *tmp.offset((NB_ELTS_V8 * k_0 + c) as isize) = 0i32;
-                    c += 1;
-                }
-                k_0 += 1;
-            }
-        };
-    }
-}
+    let nb = NB_ELTS_V8 as usize;
+    debug_assert!(cols <= nb);
+    debug_assert!(tmp.len() >= height * nb);
 
-/* Deinterleave result of forward transform, where cols <= NB_ELTS_V8 */
-/* and src contains NB_ELTS_V8 consecutive values for up to NB_ELTS_V8 */
-/* columns. */
-#[inline]
-pub(super) fn opj_dwt_deinterleave_v_cols(
-    mut src: *const OPJ_INT32,
-    mut dst: *mut OPJ_INT32,
-    mut dn: OPJ_INT32,
-    mut sn: OPJ_INT32,
-    mut stride_width: OPJ_UINT32,
-    mut cas: OPJ_INT32,
-    mut cols: OPJ_UINT32,
-) {
-    unsafe {
-        let mut k: OPJ_INT32 = 0; /* fallthru */
-        let mut i = sn; /* fallthru */
-        let mut l_dest = dst; /* fallthru */
-        let mut l_src = src.offset((cas * NB_ELTS_V8 as i32) as isize); /* fallthru */
-        k = 0i32; /* fallthru */
-        while k < 2i32 {
-            while i > 0 {
-                i -= 1;
-                if cols == NB_ELTS_V8 {
-                    core::ptr::copy_nonoverlapping(l_src, l_dest, NB_ELTS_V8 as usize);
-                } else {
-                    *l_dest = *l_src;
-                    if cols <= 7 {
-                        for c in 1..cols {
-                            *l_dest.offset(c as isize) = *l_src.offset(c as isize);
-                        }
-                    }
-                }
-                l_dest = l_dest.offset(stride_width as isize);
-                l_src = l_src.offset((2 * NB_ELTS_V8) as isize)
-            }
-            l_dest = dst.add((sn as OPJ_SIZE_T).wrapping_mul(stride_width as OPJ_SIZE_T));
-            l_src = src.offset(((1 - cas) * NB_ELTS_V8 as i32) as isize);
-            i = dn;
-            k += 1
+    for row in 0..height {
+        let src_base = row * stride_width;
+        let dst_base = row * nb;
+        tmp[dst_base..dst_base + cols].copy_from_slice(&array[src_base..src_base + cols]);
+        for lane in cols..nb {
+            tmp[dst_base + lane] = 0;
         }
     }
 }
 
-/* Forward 5-3 transform, for the vertical pass, processing cols columns */
-/* where cols <= NB_ELTS_V8 */
-pub(super) unsafe fn opj_dwt_encode_and_deinterleave_v(
-    mut arrayIn: *mut core::ffi::c_void,
-    mut tmpIn: *mut core::ffi::c_void,
-    mut height: OPJ_UINT32,
-    mut even: OPJ_BOOL,
-    mut stride_width: OPJ_UINT32,
-    mut cols: OPJ_UINT32,
+pub(super) fn deinterleave_v_cols_i32(
+    src: &[i32],
+    dst: &mut [i32],
+    dn: usize,
+    sn: usize,
+    stride_width: usize,
+    cas: usize,
+    cols: usize,
 ) {
-    let mut array = arrayIn as *mut OPJ_INT32;
-    let sn = (height + if even != 0 { 1 } else { 0 }) >> 1;
+    let nb = NB_ELTS_V8 as usize;
+    debug_assert!(cols <= nb);
+
+    for i in 0..sn {
+        let src_base = cas * nb + 2 * nb * i;
+        let dst_base = i * stride_width;
+        dst[dst_base..dst_base + cols].copy_from_slice(&src[src_base..src_base + cols]);
+    }
+    for i in 0..dn {
+        let src_base = (1 - cas) * nb + 2 * nb * i;
+        let dst_base = (sn + i) * stride_width;
+        dst[dst_base..dst_base + cols].copy_from_slice(&src[src_base..src_base + cols]);
+    }
+}
+
+pub(super) fn encode_and_deinterleave_v_i32_safe(
+    array: &mut [i32],
+    tmp: &mut [i32],
+    height: usize,
+    even: bool,
+    stride_width: usize,
+    cols: usize,
+) {
+    let sn = (height + if even { 1 } else { 0 }) >> 1;
     let dn = height - sn;
-    opj_dwt_fetch_cols_vertical_pass(arrayIn, tmpIn, height, stride_width, cols);
+    let nb = NB_ELTS_V8 as usize;
 
-    let mut tmp = tmpIn as *mut OPJ_INT32;
-    let mut c: OPJ_UINT32 = 0;
-    let mut i: OPJ_UINT32 = 0;
+    fetch_cols_vertical_pass_i32(array, tmp, height, stride_width, cols);
 
-    let _sc_mut = |i: u32, c: u32| -> &'static mut i32 {
-        &mut *(tmp.offset((i * 2 * NB_ELTS_V8 + c) as isize))
-    };
+    let (low_offset, high_offset) = if even { (0usize, nb) } else { (nb, 0usize) };
 
-    let _sc = |i: u32, c: u32| -> i32 { *_sc_mut(i, c) };
+    let s_idx = |i: usize, c: usize| low_offset + i * 2 * nb + c;
+    let d_idx = |i: usize, c: usize| high_offset + i * 2 * nb + c;
 
-    let _dc_mut = |i: u32, c: u32| -> &'static mut i32 {
-        &mut *(tmp.offset(((1 + i * 2) * NB_ELTS_V8 + c) as isize))
-    };
-
-    let _dc = |i: u32, c: u32| -> i32 { *_dc_mut(i, c) };
-
-    if even != 0 {
+    if even {
         if height > 1 {
-            i = 0 as OPJ_UINT32;
-            while i + 1 < sn {
-                c = 0 as OPJ_UINT32;
-                while c < NB_ELTS_V8 {
-                    *_dc_mut(i, c) -= (_sc(i, c) + _sc(i + 1, c)) >> 1;
-                    c += 1
+            for i in 0..sn.saturating_sub(1) {
+                for c in 0..nb {
+                    let d = d_idx(i, c);
+                    tmp[d] -= (tmp[s_idx(i, c)] + tmp[s_idx(i + 1, c)]) >> 1;
                 }
-                i += 1
             }
             if height % 2 == 0 {
-                c = 0 as OPJ_UINT32;
-                while c < NB_ELTS_V8 {
-                    *_dc_mut(i, c) -= _sc(i, c);
-                    c += 1
+                let i = sn - 1;
+                for c in 0..nb {
+                    let d = d_idx(i, c);
+                    tmp[d] -= tmp[s_idx(i, c)];
                 }
             }
-            c = 0 as OPJ_UINT32;
-            while c < NB_ELTS_V8 {
-                *_sc_mut(0, c) += (_dc(0, c) + _dc(0, c) + 2) >> 2;
-                c += 1
+
+            for c in 0..nb {
+                let s = s_idx(0, c);
+                let d = d_idx(0, c);
+                tmp[s] += (tmp[d] + tmp[d] + 2) >> 2;
             }
-            i = 1 as OPJ_UINT32;
-            while i < dn {
-                c = 0 as OPJ_UINT32;
-                while c < NB_ELTS_V8 {
-                    *_sc_mut(i, c) += (_dc(i - 1, c) + _dc(i, c) + 2) >> 2;
-                    c += 1
+            for i in 1..dn {
+                for c in 0..nb {
+                    let s = s_idx(i, c);
+                    tmp[s] += (tmp[d_idx(i - 1, c)] + tmp[d_idx(i, c)] + 2) >> 2;
                 }
-                i += 1
             }
             if height % 2 == 1 {
-                c = 0 as OPJ_UINT32;
-                while c < NB_ELTS_V8 {
-                    *_sc_mut(i, c) += (_dc(i - 1, c) + _dc(i - 1, c) + 2) >> 2;
-                    c += 1
+                let i = dn - 1;
+                for c in 0..nb {
+                    let s = s_idx(i, c);
+                    let d = d_idx(i - 1, c);
+                    tmp[s] += (tmp[d] + tmp[d] + 2) >> 2;
                 }
             }
         }
     } else if height == 1 {
-        c = 0 as OPJ_UINT32;
-        while c < NB_ELTS_V8 {
-            *_sc_mut(0, c) *= 2;
-            c += 1
+        for c in 0..nb {
+            let s = s_idx(0, c);
+            tmp[s] *= 2;
         }
     } else {
-        c = 0 as OPJ_UINT32;
-        while c < NB_ELTS_V8 {
-            *_sc_mut(0, c) -= _dc(0, c);
-            c += 1
+        for c in 0..nb {
+            let s = s_idx(0, c);
+            tmp[s] -= tmp[d_idx(0, c)];
         }
-        i = 1 as OPJ_UINT32;
-        while i < sn {
-            c = 0 as OPJ_UINT32;
-            while c < NB_ELTS_V8 {
-                *_sc_mut(i, c) -= (_dc(i, c) + _dc(i - 1, c)) >> 1;
-                c += 1
+        for i in 1..sn {
+            for c in 0..nb {
+                let s = s_idx(i, c);
+                tmp[s] -= (tmp[d_idx(i, c)] + tmp[d_idx(i - 1, c)]) >> 1;
             }
-            i += 1
         }
         if height % 2 == 1 {
-            c = 0 as OPJ_UINT32;
-            while c < NB_ELTS_V8 {
-                *_sc_mut(i, c) -= _dc(i - 1, c);
-                c += 1
+            let i = sn;
+            for c in 0..nb {
+                let s = s_idx(i, c);
+                tmp[s] -= tmp[d_idx(i - 1, c)];
             }
         }
-        i = 0 as OPJ_UINT32;
-        while i + 1 < dn {
-            c = 0 as OPJ_UINT32;
-            while c < NB_ELTS_V8 {
-                *_dc_mut(i, c) += (_sc(i, c) + _sc(i + 1, c) + 2) >> 2;
-                c += 1
+
+        for i in 0..dn.saturating_sub(1) {
+            for c in 0..nb {
+                let d = d_idx(i, c);
+                tmp[d] += (tmp[s_idx(i, c)] + tmp[s_idx(i + 1, c)] + 2) >> 2;
             }
-            i += 1
         }
         if height % 2 == 0 {
-            c = 0 as OPJ_UINT32;
-            while c < NB_ELTS_V8 {
-                *_dc_mut(i, c) += (_sc(i, c) + _sc(i, c) + 2) >> 2;
-                c += 1
+            let i = dn - 1;
+            for c in 0..nb {
+                let d = d_idx(i, c);
+                let s = s_idx(i, c);
+                tmp[d] += (tmp[s] + tmp[s] + 2) >> 2;
             }
         }
     }
-    if cols == NB_ELTS_V8 {
-        opj_dwt_deinterleave_v_cols(
-            tmp,
-            array,
-            dn as OPJ_INT32,
-            sn as OPJ_INT32,
-            stride_width,
-            if even != 0 { 0i32 } else { 1i32 },
-            NB_ELTS_V8,
-        );
-    } else {
-        opj_dwt_deinterleave_v_cols(
-            tmp,
-            array,
-            dn as OPJ_INT32,
-            sn as OPJ_INT32,
-            stride_width,
-            if even != 0 { 0i32 } else { 1i32 },
-            cols,
-        );
-    };
+
+    let cas = if even { 0 } else { 1 };
+    deinterleave_v_cols_i32(tmp, array, dn, sn, stride_width, cas, cols);
 }
-
-

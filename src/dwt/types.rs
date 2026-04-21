@@ -23,32 +23,6 @@ pub(super) enum DwtTransform {
     Real97,
 }
 
-// ============================================================================
-// Legacy function pointer types (deprecated, kept for transition)
-// ============================================================================
-
-#[deprecated(note = "Use DwtTransform enum instead")]
-pub type opj_encode_and_deinterleave_h_one_row_fnptr_type = Option<
-    unsafe extern "C" fn(
-        _: *mut core::ffi::c_void,
-        _: *mut core::ffi::c_void,
-        _: OPJ_UINT32,
-        _: OPJ_BOOL,
-    ) -> (),
->;
-
-#[deprecated(note = "Use DwtTransform enum instead")]
-pub type opj_encode_and_deinterleave_v_fnptr_type = Option<
-    unsafe extern "C" fn(
-        _: *mut core::ffi::c_void,
-        _: *mut core::ffi::c_void,
-        _: OPJ_UINT32,
-        _: OPJ_BOOL,
-        _: OPJ_UINT32,
-        _: OPJ_UINT32,
-    ) -> (),
->;
-
 /* * @name Local data structures */
 /*@{*/
 
@@ -188,17 +162,15 @@ impl<'a> DwtBuf<'a> {
                     let ss_curr = self.ss__idx(i);
                     let ss_next = self.ss__idx(i + 1);
                     let d = self.d_idx(i);
-                    self.buf[d] = self.buf[d].wrapping_sub(
-                        (self.buf[ss_curr] + self.buf[ss_next] + 2) >> 2,
-                    );
+                    self.buf[d] =
+                        self.buf[d].wrapping_sub((self.buf[ss_curr] + self.buf[ss_next] + 2) >> 2);
                 }
                 for i in win_h_x0..win_h_x1 {
                     let dd_curr = self.dd__idx(i);
                     let dd_prev = self.dd__idx(i - 1);
                     let s = self.s_idx(i);
-                    self.buf[s] = self.buf[s].wrapping_add(
-                        (self.buf[dd_curr] + self.buf[dd_prev]) >> 1,
-                    );
+                    self.buf[s] =
+                        self.buf[s].wrapping_add((self.buf[dd_curr] + self.buf[dd_prev]) >> 1);
                 }
             }
         }
@@ -314,17 +286,204 @@ pub struct v8dwt_local {
     pub win_h_x1: OPJ_UINT32,
 }
 
+/// Borrowed packed scratch buffer for the irreversible 9-7 inverse DWT.
+///
+/// The packed layout stores low/high coefficients in alternating group slots:
+/// low band at `cas + 2*i`, high band at `(1-cas) + 2*i`. Each group contains
+/// `NB_ELTS_V8` lanes used either for row blocks or column blocks.
+pub(super) struct V8DwtBufMut<'a> {
+    pub wavelet: &'a mut [opj_v8_t],
+    /// number of elements in high pass band
+    pub dn: i32,
+    /// number of elements in low pass band
+    pub sn: i32,
+    /// 0 = start on even coord, 1 = start on odd coord
+    pub cas: i32,
+    /// start coord in low pass band
+    pub win_l_x0: u32,
+    /// end coord in low pass band
+    pub win_l_x1: u32,
+    /// start coord in high pass band
+    pub win_h_x0: u32,
+    /// end coord in high pass band
+    pub win_h_x1: u32,
+}
+
+impl<'a> V8DwtBufMut<'a> {
+    pub fn new(wavelet: &'a mut [opj_v8_t], sn: i32, dn: i32, cas: i32) -> Self {
+        Self {
+            wavelet,
+            dn,
+            sn,
+            cas,
+            win_l_x0: 0,
+            win_l_x1: sn as u32,
+            win_h_x0: 0,
+            win_h_x1: dn as u32,
+        }
+    }
+
+    pub fn with_windows(
+        mut self,
+        win_l_x0: u32,
+        win_l_x1: u32,
+        win_h_x0: u32,
+        win_h_x1: u32,
+    ) -> Self {
+        self.win_l_x0 = win_l_x0;
+        self.win_l_x1 = win_l_x1;
+        self.win_h_x0 = win_h_x0;
+        self.win_h_x1 = win_h_x1;
+        self
+    }
+
+    pub fn set_windows(
+        &mut self,
+        win_l_x0: u32,
+        win_l_x1: u32,
+        win_h_x0: u32,
+        win_h_x1: u32,
+    ) {
+        self.win_l_x0 = win_l_x0;
+        self.win_l_x1 = win_l_x1;
+        self.win_h_x0 = win_h_x0;
+        self.win_h_x1 = win_h_x1;
+    }
+
+    pub fn scratch_groups(max_len: usize) -> Option<usize> {
+        max_len.checked_mul(2)
+    }
+
+    pub fn as_f32_slice(&mut self, max_len: usize) -> Option<&mut [f32]> {
+        let len = Self::scratch_groups(max_len)? * NB_ELTS_V8 as usize;
+        unsafe {
+            Some(core::slice::from_raw_parts_mut(self.wavelet.as_mut_ptr() as *mut f32, len))
+        }
+    }
+
+    #[inline(always)]
+    pub fn group_mut(&mut self, group: usize) -> &mut [OPJ_FLOAT32; NB_ELTS_V8 as usize] {
+        unsafe { &mut self.wavelet[group].f }
+    }
+
+    #[inline(always)]
+    pub fn sample_ptr(&mut self, sample: u32) -> *mut OPJ_INT32 {
+        self.group_mut(sample as usize).as_mut_ptr() as *mut OPJ_INT32
+    }
+
+    #[inline(always)]
+    pub fn band_sample_ptr(&mut self, low_band: bool, sample: u32) -> *mut OPJ_INT32 {
+        let group = if low_band {
+            self.cas as usize + 2 * sample as usize
+        } else {
+            (1 - self.cas) as usize + 2 * sample as usize
+        };
+        self.group_mut(group).as_mut_ptr() as *mut OPJ_INT32
+    }
+
+    #[inline(always)]
+    pub fn band_lane_ptr(
+        &mut self,
+        low_band: bool,
+        sample: u32,
+        lane: u32,
+    ) -> *mut OPJ_INT32 {
+        unsafe { self.band_sample_ptr(low_band, sample).add(lane as usize) }
+    }
+}
+
+/// Data variant for tile component (i32 or f32)
+pub enum DwtCompData<'a> {
+    I32(&'a mut [i32]),
+    F32(&'a mut [f32]),
+}
+
+/// View over a tile component for DWT operations
+pub struct DwtTileCompView<'a> {
+    pub x0: u32,
+    pub y0: u32,
+    pub x1: u32,
+    pub y1: u32,
+    pub num_resolutions: u32,
+    pub resolutions: &'a [opj_tcd_resolution_t],
+    pub data: DwtCompData<'a>,
+}
+
 /* From table F.4 from the standard */
-pub(super) const opj_dwt_alpha: f32 = -1.586_134_3;
-pub(super) const opj_dwt_beta: f32 = -0.052980118;
-pub(super) const opj_dwt_gamma: f32 = 0.882_911_1;
-pub(super) const opj_dwt_delta: f32 = 0.443_506_87;
-pub(super) const opj_K: f32 = 1.230_174_1;
-pub(super) const opj_invK: f32 = 1.0 / 1.230_174_1;
+pub(super) const dwt_alpha: f32 = -1.586_134_3;
+pub(super) const dwt_beta: f32 = -0.052980118;
+pub(super) const dwt_gamma: f32 = 0.882_911_1;
+pub(super) const dwt_delta: f32 = 0.443_506_87;
+pub(super) const dwt_K: f32 = 1.230_174_1;
+pub(super) const dwt_invK: f32 = 1.0 / 1.230_174_1;
 
+/// Safe wrapper: get max resolution from a slice
+pub(super) fn dwt_max_resolution_slice(resolutions: &[opj_tcd_resolution_t]) -> u32 {
+    let mut max_resolution = 0u32;
+    for resolution in resolutions.iter().skip(1) {
+        let width = (resolution.x1 - resolution.x0) as u32;
+        let height = (resolution.y1 - resolution.y0) as u32;
+        max_resolution = max_resolution.max(width).max(height);
+    }
+    max_resolution
+}
 
+/// Get the span (width, height) of a resolution
+pub(super) fn resolution_span(resolution: &opj_tcd_resolution_t) -> (usize, usize) {
+    (
+        (resolution.x1 - resolution.x0) as usize,
+        (resolution.y1 - resolution.y0) as usize,
+    )
+}
 
-pub(super) fn opj_dwt_max_resolution(mut r: *mut opj_tcd_resolution_t, mut i: OPJ_UINT32) -> OPJ_UINT32 {
+/// Create a tile component view for i32 data from a raw pointer
+pub(super) fn tile_i32_view(
+    tilec: *mut opj_tcd_tilecomp_t,
+    num_resolutions: u32,
+    data_size: usize,
+) -> DwtTileCompView<'_> {
+    unsafe {
+        DwtTileCompView {
+            x0: (*tilec).x0 as u32,
+            y0: (*tilec).y0 as u32,
+            x1: (*tilec).x1 as u32,
+            y1: (*tilec).y1 as u32,
+            num_resolutions,
+            resolutions: std::slice::from_raw_parts((*tilec).resolutions, num_resolutions as usize),
+            data: DwtCompData::I32(std::slice::from_raw_parts_mut(
+                (*tilec).data as *mut i32,
+                data_size,
+        )),
+        }
+    }
+}
+
+/// Create a tile component view for f32 data from a raw pointer
+pub(super) fn tile_f32_view(
+    tilec: *mut opj_tcd_tilecomp_t,
+    num_resolutions: u32,
+    data_size: usize,
+) -> DwtTileCompView<'_> {
+    unsafe {
+        DwtTileCompView {
+            x0: (*tilec).x0 as u32,
+            y0: (*tilec).y0 as u32,
+            x1: (*tilec).x1 as u32,
+            y1: (*tilec).y1 as u32,
+            num_resolutions,
+            resolutions: std::slice::from_raw_parts((*tilec).resolutions, num_resolutions as usize),
+            data: DwtCompData::F32(std::slice::from_raw_parts_mut(
+                (*tilec).data as *mut f32,
+                data_size,
+        )),
+        }
+    }
+}
+
+pub(super) fn opj_dwt_max_resolution(
+    mut r: *mut opj_tcd_resolution_t,
+    mut i: OPJ_UINT32,
+) -> OPJ_UINT32 {
     unsafe {
         let mut mr = 0 as OPJ_UINT32;
         let mut w: OPJ_UINT32 = 0;

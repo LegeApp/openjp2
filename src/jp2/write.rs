@@ -40,18 +40,21 @@ fn opj_jp2_setup_end_header_writing(
     1i32
 }
 
-fn validate_jp2_for_encoding(
-    jp2: &opj_jp2,
-    stream: &Stream,
-) -> Jp2Result<()> {
+fn validate_jp2_for_encoding(jp2: &opj_jp2, stream: &Stream) -> Jp2Result<()> {
     if !jp2.jp2_state.is_empty() {
-        return Err(Jp2Error::InvalidField("JP2 state must be empty before encoding".into()));
+        return Err(Jp2Error::InvalidField(
+            "JP2 state must be empty before encoding".into(),
+        ));
     }
     if !jp2.jp2_img_state.is_empty() {
-        return Err(Jp2Error::InvalidField("JP2 image state must be empty before encoding".into()));
+        return Err(Jp2Error::InvalidField(
+            "JP2 image state must be empty before encoding".into(),
+        ));
     }
     if jp2.cl.is_empty() {
-        return Err(Jp2Error::InvalidField("no compatibility list entries".into()));
+        return Err(Jp2Error::InvalidField(
+            "no compatibility list entries".into(),
+        ));
     }
     if jp2.h == 0 {
         return Err(Jp2Error::InvalidField("height is zero".into()));
@@ -74,7 +77,9 @@ fn validate_jp2_for_encoding(
         )));
     }
     if opj_stream_has_seek(stream) == 0 {
-        return Err(Jp2Error::StreamError("stream must support seeking for encoding"));
+        return Err(Jp2Error::StreamError(
+            "stream must support seeking for encoding",
+        ));
     }
     Ok(())
 }
@@ -128,7 +133,11 @@ fn opj_jp2_skip_jp2c(
 ) -> OPJ_BOOL {
     jp2.j2k_codestream_offset = opj_stream_tell(stream);
     if opj_stream_skip(stream, 8 as OPJ_OFF_T, p_manager) != 8i64 {
-        event_msg!(p_manager, EVT_ERROR, "Stream error: failed to skip jp2c placeholder\n",);
+        event_msg!(
+            p_manager,
+            EVT_ERROR,
+            "Stream error: failed to skip jp2c placeholder\n",
+        );
         return 0i32;
     }
     1i32
@@ -141,7 +150,11 @@ fn opj_jpip_skip_iptr(
 ) -> OPJ_BOOL {
     jp2.jpip_iptr_offset = opj_stream_tell(stream);
     if opj_stream_skip(stream, 24 as OPJ_OFF_T, p_manager) != 24i64 {
-        event_msg!(p_manager, EVT_ERROR, "Stream error: failed to skip iptr placeholder\n",);
+        event_msg!(
+            p_manager,
+            EVT_ERROR,
+            "Stream error: failed to skip iptr placeholder\n",
+        );
         return 0i32;
     }
     1i32

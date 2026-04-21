@@ -2,10 +2,7 @@ use byteorder::{BigEndian, WriteBytesExt};
 
 use super::*;
 
-fn write_jp2h_impl(
-    jp2: &mut opj_jp2,
-    stream: &mut Stream,
-) -> Jp2Result<()> {
+fn write_jp2h_impl(jp2: &mut opj_jp2, stream: &mut Stream) -> Jp2Result<()> {
     let mut writers = Vec::with_capacity(4);
     let mut jp2h = Jp2BoxHeader::new(Jp2BoxType::JP2H);
 
@@ -18,9 +15,9 @@ fn write_jp2h_impl(
         writers.push(HeaderWriter::new(color::opj_jp2_write_cdef));
     }
     for writer in &mut writers {
-        let size = writer
-            .run(jp2)
-            .ok_or(Jp2Error::StreamError("not enough memory to hold JP2 Header data"))?;
+        let size = writer.run(jp2).ok_or(Jp2Error::StreamError(
+            "not enough memory to hold JP2 Header data",
+        ))?;
         jp2h.length += size;
     }
     if !jp2h.write(stream) {
@@ -51,10 +48,7 @@ pub(super) fn opj_jp2_write_jp2h(
     }
 }
 
-fn write_ftyp_impl(
-    jp2: &mut opj_jp2,
-    stream: &mut Stream,
-) -> Jp2Result<()> {
+fn write_ftyp_impl(jp2: &mut opj_jp2, stream: &mut Stream) -> Jp2Result<()> {
     let mut header = Jp2BoxHeader::new(Jp2BoxType::FTYP);
     header.length += 8 + (4 * jp2.cl.len() as u32);
     let mut buf = Vec::with_capacity(header.length as usize);
@@ -128,9 +122,7 @@ pub(super) fn opj_jp2_write_jp2c(
     }
 }
 
-fn write_jp_impl(
-    stream: &mut Stream,
-) -> Jp2Result<()> {
+fn write_jp_impl(stream: &mut Stream) -> Jp2Result<()> {
     let mut tmp_buf = [0u8; 12];
     let mut buf = &mut tmp_buf[..];
     let mut header = Jp2BoxHeader::new(Jp2BoxType::JP);

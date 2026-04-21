@@ -1,7 +1,7 @@
 //! Rate–distortion layer allocation for encoding.
 
-use crate::foundation::consts::*;
 use crate::event::*;
+use crate::foundation::consts::*;
 use crate::foundation::math::*;
 use crate::openjpeg::*;
 use crate::pi::THRESH_CALC;

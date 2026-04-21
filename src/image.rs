@@ -29,8 +29,8 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-use crate::foundation::math::*;
 use super::openjpeg::*;
+use crate::foundation::math::*;
 
 impl Default for opj_image_comp {
     fn default() -> Self {

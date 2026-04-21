@@ -3,14 +3,14 @@ mod helpers;
 pub(crate) mod luts;
 mod metrics;
 
-use crate::foundation::consts::*;
-use crate::event::*;
-use crate::ht_dec::*;
-use crate::foundation::math::*;
 use crate::coders::mqc::*;
+use crate::event::*;
+use crate::foundation::consts::*;
+use crate::foundation::math::*;
+use crate::ht_dec::*;
 use crate::openjpeg::*;
-use luts::*;
 use crate::tcd::*;
+use luts::*;
 
 use core::ops::{AddAssign, Deref, DerefMut, Index, IndexMut};
 
@@ -336,11 +336,7 @@ fn opj_t1_enc_sigpass_step_macro(
             && (flags & (T1_SIGMA_NEIGHBOURS << ci.wrapping_mul(3))) != 0
         {
             let ctxt1 = zero_coding_ctx(mqc, flags >> ci.wrapping_mul(3));
-            v = if smr_abs(*l_datap) & one != 0 {
-                1
-            } else {
-                0
-            };
+            v = if smr_abs(*l_datap) & one != 0 { 1 } else { 0 };
             log::debug!("   ctxt1={}", ctxt1);
             set_curctx(mqc, ctxt1);
 
@@ -1183,11 +1179,7 @@ fn opj_t1_enc_clnpass_step_macro(
                     let ctxt1 = zero_coding_ctx(mqc, *flagsp >> ci.wrapping_mul(3));
                     log::debug!("   ctxt1={}", ctxt1);
                     set_curctx(mqc, ctxt1);
-                    v = if smr_abs(*l_datap) & one != 0 {
-                        1
-                    } else {
-                        0
-                    };
+                    v = if smr_abs(*l_datap) & one != 0 { 1 } else { 0 };
                     opj_mqc_encode_macro(mqc, v);
                     if v != 0 {
                         goto_PARTIAL = true;
@@ -1707,192 +1699,202 @@ fn opj_t1_clbl_decode_processor(mut user_data: *mut core::ffi::c_void) {
             let t1 = &mut t1_state;
 
             t1.mustuse_cblkdatabuffer = (*job).mustuse_cblkdatabuffer;
-      if (*tccp).cblksty & J2K_CCP_CBLKSTY_HT != 0 {
-        if 0i32
-          == opj_t1_ht_decode_cblk(
-            t1,
-            cblk,
-            (*band).bandno,
-            (*tccp).roishift as OPJ_UINT32,
-            (*tccp).cblksty,
-            &mut (*job).p_manager,
-            (*job).check_pterm,
-            HtDecodeOptions::default(),
-          )
-        {
-          core::ptr::write_volatile((*job).pret, 0i32);
-          drop(Box::from_raw(job));
-          return;
-        }
-      } else if 0i32
-        == opj_t1_decode_cblk(
-          t1,
-          cblk,
-          (*band).bandno,
-          (*tccp).roishift as OPJ_UINT32,
-          (*tccp).cblksty,
-          &mut (*job).p_manager,
-          (*job).check_pterm,
-        )
-      {
-        core::ptr::write_volatile((*job).pret, 0i32);
-        drop(Box::from_raw(job));
-        return;
-      }
-      x = (*cblk).x0 - (*band).x0;
-      y = (*cblk).y0 - (*band).y0;
-      if (*band).bandno & 1 != 0 {
-        let mut pres: *mut opj_tcd_resolution_t = &mut *(*tilec)
-          .resolutions
-          .offset(resno.wrapping_sub(1) as isize)
-          as *mut opj_tcd_resolution_t;
-        x += (*pres).x1 - (*pres).x0
-      }
-      if (*band).bandno & 2 != 0 {
-        let mut pres_0: *mut opj_tcd_resolution_t = &mut *(*tilec)
-          .resolutions
-          .offset(resno.wrapping_sub(1) as isize)
-          as *mut opj_tcd_resolution_t;
-        y += (*pres_0).y1 - (*pres_0).y0
-      }
-      datap = if !(*cblk).decoded_data.is_null() {
-        (*cblk).decoded_data
-      } else {
-        t1.coeffs_mut_ptr()
-      };
-      cblk_w = t1.w;
-      cblk_h = t1.h;
-      if (*tccp).roishift != 0 {
-        if (*tccp).roishift >= 31i32 {
-          j = 0 as OPJ_UINT32;
-          while j < cblk_h {
-            i = 0 as OPJ_UINT32;
-            while i < cblk_w {
-              *datap.offset(j.wrapping_mul(cblk_w).wrapping_add(i) as isize) = 0i32;
-              i += 1
+            if (*tccp).cblksty & J2K_CCP_CBLKSTY_HT != 0 {
+                if 0i32
+                    == opj_t1_ht_decode_cblk(
+                        t1,
+                        cblk,
+                        (*band).bandno,
+                        (*tccp).roishift as OPJ_UINT32,
+                        (*tccp).cblksty,
+                        &mut (*job).p_manager,
+                        (*job).check_pterm,
+                        HtDecodeOptions::default(),
+                    )
+                {
+                    core::ptr::write_volatile((*job).pret, 0i32);
+                    drop(Box::from_raw(job));
+                    return;
+                }
+            } else if 0i32
+                == opj_t1_decode_cblk(
+                    t1,
+                    cblk,
+                    (*band).bandno,
+                    (*tccp).roishift as OPJ_UINT32,
+                    (*tccp).cblksty,
+                    &mut (*job).p_manager,
+                    (*job).check_pterm,
+                )
+            {
+                core::ptr::write_volatile((*job).pret, 0i32);
+                drop(Box::from_raw(job));
+                return;
             }
-            j += 1
-          }
-        } else {
-          let mut thresh = (1i32) << (*tccp).roishift;
-          j = 0 as OPJ_UINT32;
-          while j < cblk_h {
-            i = 0 as OPJ_UINT32;
-            while i < cblk_w {
-              let mut val = *datap.offset(j.wrapping_mul(cblk_w).wrapping_add(i) as isize);
-              let mut mag = val.abs();
-              if mag >= thresh {
-                mag >>= (*tccp).roishift;
-                *datap.offset(j.wrapping_mul(cblk_w).wrapping_add(i) as isize) =
-                  if val < 0i32 { -mag } else { mag }
-              }
-              i += 1
+            x = (*cblk).x0 - (*band).x0;
+            y = (*cblk).y0 - (*band).y0;
+            if (*band).bandno & 1 != 0 {
+                let mut pres: *mut opj_tcd_resolution_t =
+                    &mut *(*tilec).resolutions.offset(resno.wrapping_sub(1) as isize)
+                        as *mut opj_tcd_resolution_t;
+                x += (*pres).x1 - (*pres).x0
             }
-            j += 1
-          }
-        }
-      }
-      /* Both can be non NULL if for example decoding a full tile and then */
-      /* partially a tile. In which case partial decoding should be the */
-      /* priority */
-      assert!(!(*cblk).decoded_data.is_null() || !(*tilec).data.is_null()); /* if (tccp->qmfbid == 0) */
-      if !(*cblk).decoded_data.is_null() {
-        let mut cblk_size = cblk_w.wrapping_mul(cblk_h); /* resno */
-        if (*tccp).qmfbid == 1 {
-          i = 0 as OPJ_UINT32;
-          while i < cblk_size {
-            *datap.offset(i as isize) /= 2i32;
-            i += 1
-          }
-        } else {
-          let stepsize = 0.5f32 * (*band).stepsize;
-          i = 0 as OPJ_UINT32;
-          while i < cblk_size {
-            let mut tmp = *datap as OPJ_FLOAT32 * stepsize;
-            memcpy(
-              datap as *mut core::ffi::c_void,
-              &mut tmp as *mut OPJ_FLOAT32 as *const core::ffi::c_void,
-              core::mem::size_of::<OPJ_FLOAT32>(),
-            );
-            datap = datap.offset(1);
-            i += 1
-          }
-        }
-      } else if (*tccp).qmfbid == 1 {
-        let mut tiledp: *mut OPJ_INT32 = &mut *(*tilec).data.add((y as OPJ_SIZE_T)
-            .wrapping_mul(tile_w as usize)
-            .wrapping_add(x as OPJ_SIZE_T)) as *mut OPJ_INT32;
-        j = 0 as OPJ_UINT32;
-        while j < cblk_h {
-          i = 0 as OPJ_UINT32;
-          while i < cblk_w & !(3u32) {
-            let mut tmp0 = *datap.offset(
-              j.wrapping_mul(cblk_w)
-                .wrapping_add(i)
-                .wrapping_add(0u32) as isize,
-            );
-            let mut tmp1 = *datap.offset(
-              j.wrapping_mul(cblk_w)
-                .wrapping_add(i)
-                .wrapping_add(1u32) as isize,
-            );
-            let mut tmp2 = *datap.offset(
-              j.wrapping_mul(cblk_w)
-                .wrapping_add(i)
-                .wrapping_add(2u32) as isize,
-            );
-            let mut tmp3 = *datap.offset(
-              j.wrapping_mul(cblk_w)
-                .wrapping_add(i)
-                .wrapping_add(3u32) as isize,
-            );
-            *tiledp.add((j as usize)
-                .wrapping_mul(tile_w as OPJ_SIZE_T)
-                .wrapping_add(i as usize)
-                .wrapping_add(0)) = tmp0 / 2i32;
-            *tiledp.add((j as usize)
-                .wrapping_mul(tile_w as OPJ_SIZE_T)
-                .wrapping_add(i as usize)
-                .wrapping_add(1)) = tmp1 / 2i32;
-            *tiledp.add((j as usize)
-                .wrapping_mul(tile_w as OPJ_SIZE_T)
-                .wrapping_add(i as usize)
-                .wrapping_add(2)) = tmp2 / 2i32;
-            *tiledp.add((j as usize)
-                .wrapping_mul(tile_w as OPJ_SIZE_T)
-                .wrapping_add(i as usize)
-                .wrapping_add(3)) = tmp3 / 2i32;
-            i = (i as core::ffi::c_uint).wrapping_add(4u32)
-          }
-          while i < cblk_w {
-            let mut tmp_0 = *datap.offset(j.wrapping_mul(cblk_w).wrapping_add(i) as isize);
-            *tiledp.add((j as usize)
-                .wrapping_mul(tile_w as OPJ_SIZE_T)
-                .wrapping_add(i as usize)) = tmp_0 / 2i32;
-            i += 1
-          }
-          j += 1
-        }
-      } else {
-        let stepsize_0 = 0.5f32 * (*band).stepsize;
-        let mut tiledp_0 = &mut *(*tilec).data.add((y as OPJ_SIZE_T)
-            .wrapping_mul(tile_w as usize)
-            .wrapping_add(x as OPJ_SIZE_T)) as *mut OPJ_INT32 as *mut OPJ_FLOAT32;
-        j = 0 as OPJ_UINT32;
-        while j < cblk_h {
-          let mut tiledp2 = tiledp_0;
-          i = 0 as OPJ_UINT32;
-          while i < cblk_w {
-            let mut tmp_1 = *datap as OPJ_FLOAT32 * stepsize_0;
-            *tiledp2 = tmp_1;
-            datap = datap.offset(1);
-            tiledp2 = tiledp2.offset(1);
-            i += 1
-          }
-          tiledp_0 = tiledp_0.offset(tile_w as isize);
-          j += 1
-        }
-      }
+            if (*band).bandno & 2 != 0 {
+                let mut pres_0: *mut opj_tcd_resolution_t =
+                    &mut *(*tilec).resolutions.offset(resno.wrapping_sub(1) as isize)
+                        as *mut opj_tcd_resolution_t;
+                y += (*pres_0).y1 - (*pres_0).y0
+            }
+            datap = if !(*cblk).decoded_data.is_null() {
+                (*cblk).decoded_data
+            } else {
+                t1.coeffs_mut_ptr()
+            };
+            cblk_w = t1.w;
+            cblk_h = t1.h;
+            if (*tccp).roishift != 0 {
+                if (*tccp).roishift >= 31i32 {
+                    j = 0 as OPJ_UINT32;
+                    while j < cblk_h {
+                        i = 0 as OPJ_UINT32;
+                        while i < cblk_w {
+                            *datap.offset(j.wrapping_mul(cblk_w).wrapping_add(i) as isize) = 0i32;
+                            i += 1
+                        }
+                        j += 1
+                    }
+                } else {
+                    let mut thresh = (1i32) << (*tccp).roishift;
+                    j = 0 as OPJ_UINT32;
+                    while j < cblk_h {
+                        i = 0 as OPJ_UINT32;
+                        while i < cblk_w {
+                            let mut val =
+                                *datap.offset(j.wrapping_mul(cblk_w).wrapping_add(i) as isize);
+                            let mut mag = val.abs();
+                            if mag >= thresh {
+                                mag >>= (*tccp).roishift;
+                                *datap.offset(j.wrapping_mul(cblk_w).wrapping_add(i) as isize) =
+                                    if val < 0i32 { -mag } else { mag }
+                            }
+                            i += 1
+                        }
+                        j += 1
+                    }
+                }
+            }
+            /* Both can be non NULL if for example decoding a full tile and then */
+            /* partially a tile. In which case partial decoding should be the */
+            /* priority */
+            assert!(!(*cblk).decoded_data.is_null() || !(*tilec).data.is_null()); /* if (tccp->qmfbid == 0) */
+            if !(*cblk).decoded_data.is_null() {
+                let mut cblk_size = cblk_w.wrapping_mul(cblk_h); /* resno */
+                if (*tccp).qmfbid == 1 {
+                    i = 0 as OPJ_UINT32;
+                    while i < cblk_size {
+                        *datap.offset(i as isize) /= 2i32;
+                        i += 1
+                    }
+                } else {
+                    let stepsize = 0.5f32 * (*band).stepsize;
+                    i = 0 as OPJ_UINT32;
+                    while i < cblk_size {
+                        let mut tmp = *datap as OPJ_FLOAT32 * stepsize;
+                        memcpy(
+                            datap as *mut core::ffi::c_void,
+                            &mut tmp as *mut OPJ_FLOAT32 as *const core::ffi::c_void,
+                            core::mem::size_of::<OPJ_FLOAT32>(),
+                        );
+                        datap = datap.offset(1);
+                        i += 1
+                    }
+                }
+            } else if (*tccp).qmfbid == 1 {
+                let mut tiledp: *mut OPJ_INT32 = &mut *(*tilec).data.add(
+                    (y as OPJ_SIZE_T)
+                        .wrapping_mul(tile_w as usize)
+                        .wrapping_add(x as OPJ_SIZE_T),
+                ) as *mut OPJ_INT32;
+                j = 0 as OPJ_UINT32;
+                while j < cblk_h {
+                    i = 0 as OPJ_UINT32;
+                    while i < cblk_w & !(3u32) {
+                        let mut tmp0 =
+                            *datap
+                                .offset(j.wrapping_mul(cblk_w).wrapping_add(i).wrapping_add(0u32)
+                                    as isize);
+                        let mut tmp1 =
+                            *datap
+                                .offset(j.wrapping_mul(cblk_w).wrapping_add(i).wrapping_add(1u32)
+                                    as isize);
+                        let mut tmp2 =
+                            *datap
+                                .offset(j.wrapping_mul(cblk_w).wrapping_add(i).wrapping_add(2u32)
+                                    as isize);
+                        let mut tmp3 =
+                            *datap
+                                .offset(j.wrapping_mul(cblk_w).wrapping_add(i).wrapping_add(3u32)
+                                    as isize);
+                        *tiledp.add(
+                            (j as usize)
+                                .wrapping_mul(tile_w as OPJ_SIZE_T)
+                                .wrapping_add(i as usize)
+                                .wrapping_add(0),
+                        ) = tmp0 / 2i32;
+                        *tiledp.add(
+                            (j as usize)
+                                .wrapping_mul(tile_w as OPJ_SIZE_T)
+                                .wrapping_add(i as usize)
+                                .wrapping_add(1),
+                        ) = tmp1 / 2i32;
+                        *tiledp.add(
+                            (j as usize)
+                                .wrapping_mul(tile_w as OPJ_SIZE_T)
+                                .wrapping_add(i as usize)
+                                .wrapping_add(2),
+                        ) = tmp2 / 2i32;
+                        *tiledp.add(
+                            (j as usize)
+                                .wrapping_mul(tile_w as OPJ_SIZE_T)
+                                .wrapping_add(i as usize)
+                                .wrapping_add(3),
+                        ) = tmp3 / 2i32;
+                        i = (i as core::ffi::c_uint).wrapping_add(4u32)
+                    }
+                    while i < cblk_w {
+                        let mut tmp_0 =
+                            *datap.offset(j.wrapping_mul(cblk_w).wrapping_add(i) as isize);
+                        *tiledp.add(
+                            (j as usize)
+                                .wrapping_mul(tile_w as OPJ_SIZE_T)
+                                .wrapping_add(i as usize),
+                        ) = tmp_0 / 2i32;
+                        i += 1
+                    }
+                    j += 1
+                }
+            } else {
+                let stepsize_0 = 0.5f32 * (*band).stepsize;
+                let mut tiledp_0 = &mut *(*tilec).data.add(
+                    (y as OPJ_SIZE_T)
+                        .wrapping_mul(tile_w as usize)
+                        .wrapping_add(x as OPJ_SIZE_T),
+                ) as *mut OPJ_INT32 as *mut OPJ_FLOAT32;
+                j = 0 as OPJ_UINT32;
+                while j < cblk_h {
+                    let mut tiledp2 = tiledp_0;
+                    i = 0 as OPJ_UINT32;
+                    while i < cblk_w {
+                        let mut tmp_1 = *datap as OPJ_FLOAT32 * stepsize_0;
+                        *tiledp2 = tmp_1;
+                        datap = datap.offset(1);
+                        tiledp2 = tiledp2.offset(1);
+                        i += 1
+                    }
+                    tiledp_0 = tiledp_0.offset(tile_w as isize);
+                    j += 1
+                }
+            }
             drop(Box::from_raw(job));
         }
     }
@@ -2451,8 +2453,8 @@ pub(crate) fn opj_t1_encode_cblks(
                                 let mut cblk: *mut opj_tcd_cblk_enc_t =
                                     &mut *(*prc).cblks.enc.offset(cblkno as isize)
                                         as *mut opj_tcd_cblk_enc_t;
-                                let job = Box::into_raw(Box::new(
-                                    opj_t1_cblk_encode_processing_job_t {
+                                let job =
+                                    Box::into_raw(Box::new(opj_t1_cblk_encode_processing_job_t {
                                         compno,
                                         tile,
                                         resno,
@@ -2463,8 +2465,7 @@ pub(crate) fn opj_t1_encode_cblks(
                                         mct_norms,
                                         mct_numcomps,
                                         pret: &mut ret,
-                                    },
-                                ));
+                                    }));
                                 opj_t1_cblk_encode_processor(job as _);
                                 cblkno += 1;
                             }

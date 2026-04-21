@@ -33,9 +33,7 @@ fn parse_ihdr(mut buf: &[u8]) -> Jp2Result<IhdrBox> {
     let unkc = buf
         .read_u8()
         .map_err(|_| Jp2Error::Truncated("IHDR unkC"))?;
-    let ipr = buf
-        .read_u8()
-        .map_err(|_| Jp2Error::Truncated("IHDR ipr"))?;
+    let ipr = buf.read_u8().map_err(|_| Jp2Error::Truncated("IHDR ipr"))?;
     Ok(IhdrBox {
         h,
         w,

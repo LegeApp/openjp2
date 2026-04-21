@@ -224,7 +224,8 @@ fn tcp_rate_from_quality_and_preset(quality: u8, preset: EncodePreset) -> f32 {
     if !rate.is_finite() || rate < RATE_NEAR_LOSSLESS {
         rate = RATE_NEAR_LOSSLESS;
     }
-    rate.min(RATE_HIGH_COMPRESSION * 1.35).max(RATE_NEAR_LOSSLESS)
+    rate.min(RATE_HIGH_COMPRESSION * 1.35)
+        .max(RATE_NEAR_LOSSLESS)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -393,7 +394,10 @@ mod quality_tests {
         let mut prev = f32::INFINITY;
         for q in (0u8..100).step_by(5) {
             let r = tcp_rate_from_quality_and_preset(q, EncodePreset::General);
-            assert!(r <= prev, "quality {q}: rate {r} should not increase vs previous {prev}");
+            assert!(
+                r <= prev,
+                "quality {q}: rate {r} should not increase vs previous {prev}"
+            );
             prev = r;
         }
     }

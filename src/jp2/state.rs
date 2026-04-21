@@ -73,9 +73,7 @@ fn read_header_procedure_impl(
                     if opj_stream_skip(stream, data_size as OPJ_OFF_T, p_manager)
                         != data_size as i64
                     {
-                        return Err(Jp2Error::StreamError(
-                            "problem with skipping JPEG2000 box",
-                        ));
+                        return Err(Jp2Error::StreamError("problem with skipping JPEG2000 box"));
                     }
                     continue;
                 }
@@ -117,9 +115,7 @@ fn read_header_procedure_impl(
                     );
                     return Ok(());
                 } else {
-                    return Err(Jp2Error::StreamError(
-                        "problem with skipping JPEG2000 box",
-                    ));
+                    return Err(Jp2Error::StreamError("problem with skipping JPEG2000 box"));
                 }
             }
         }

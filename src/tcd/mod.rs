@@ -7,21 +7,21 @@ pub(super) const TCD_ENC_CBLK_LAYERS_CAP: usize = 100;
 pub(super) const TCD_ENC_CBLK_PASSES_CAP: usize = 100;
 
 mod cblk;
-mod tcd_decode;
-mod tcd_encode;
 mod free_tile;
 mod marker_info;
 mod query;
 mod rate_alloc;
+mod tcd_decode;
+mod tcd_encode;
 mod tile_init;
 
 pub(crate) use cblk::{opj_tcd_get_decoded_tile_size, opj_tcd_reinit_segment};
+pub(crate) use marker_info::{opj_tcd_marker_info_create, opj_tcd_marker_info_destroy};
+pub(crate) use query::{opj_tcd_is_band_empty, opj_tcd_is_subband_area_of_interest};
 pub(crate) use tcd_decode::{opj_tcd_decode_tile, opj_tcd_update_tile_data};
 pub(crate) use tcd_encode::{
     opj_tcd_copy_tile_data, opj_tcd_encode_tile, opj_tcd_get_encoder_input_buffer_size,
 };
-pub(crate) use marker_info::{opj_tcd_marker_info_create, opj_tcd_marker_info_destroy};
-pub(crate) use query::{opj_tcd_is_band_empty, opj_tcd_is_subband_area_of_interest};
 pub(crate) use tile_init::{
     opj_alloc_tile_component_data, opj_tcd_init, opj_tcd_init_decode_tile, opj_tcd_init_encode_tile,
 };

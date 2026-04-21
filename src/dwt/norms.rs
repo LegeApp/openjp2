@@ -1,16 +1,12 @@
-use crate::openjpeg::*;
 #[allow(unused_imports)]
 use crate::foundation::math::*;
-
-extern "C" {
-    fn floor(_: core::ffi::c_double) -> core::ffi::c_double;
-}
+use crate::openjpeg::*;
 
 /* This table contains the norms of the 5-3 wavelets for different bands. */
 /* </summary>                                                             */
 /* FIXME! the array should really be extended up to 33 resolution levels */
 /* See https://github.com/uclouvain/openjpeg/issues/493 */
-const opj_dwt_norms: [[f64; 10]; 4] = [
+const dwt_norms: [[f64; 10]; 4] = [
     [
         1.000, 1.500, 2.750, 5.375, 10.68, 21.34, 42.67, 85.33, 170.7, 341.3,
     ],
@@ -29,7 +25,7 @@ const opj_dwt_norms: [[f64; 10]; 4] = [
 /* </summary>                                                             */
 /* FIXME! the array should really be extended up to 33 resolution levels */
 /* See https://github.com/uclouvain/openjpeg/issues/493 */
-const opj_dwt_norms_real: [[f64; 10]; 4] = [
+const dwt_norms_real: [[f64; 10]; 4] = [
     [
         1.000, 1.965, 4.177, 8.403, 16.90, 33.84, 67.69, 135.3, 270.6, 540.9,
     ],
@@ -58,14 +54,14 @@ Forward lazy transform (horizontal)
 /* <summary>                             */
 /* Forward lazy transform (horizontal).  */
 
-pub(super) fn opj_dwt_encode_stepsize(
-    mut stepsize: OPJ_INT32,
-    mut numbps: OPJ_INT32,
+pub(super) fn dwt_encode_stepsize(
+    mut stepsize: i32,
+    mut numbps: i32,
     mut bandno_stepsize: *mut opj_stepsize_t,
 ) {
     unsafe {
-        let mut p: OPJ_INT32 = 0;
-        let mut n: OPJ_INT32 = 0;
+        let mut p: i32 = 0;
+        let mut n: i32 = 0;
         p = opj_int_floorlog2(stepsize) - 13i32;
         n = 11i32 - opj_int_floorlog2(stepsize);
         (*bandno_stepsize).mant = if n < 0i32 {
@@ -86,7 +82,7 @@ pub fn opj_dwt_getnorm(mut level: OPJ_UINT32, orient: OPJ_UINT32) -> OPJ_FLOAT64
     } else if orient > 0 && level >= 9 {
         level = 8
     }
-    opj_dwt_norms[orient as usize][level as usize]
+    dwt_norms[orient as usize][level as usize]
 }
 
 /* <summary>                             */
@@ -101,9 +97,8 @@ pub fn opj_dwt_getnorm_real(mut level: OPJ_UINT32, orient: OPJ_UINT32) -> OPJ_FL
     } else if orient > 0 && level >= 9 {
         level = 8
     }
-    opj_dwt_norms_real[orient as usize][level as usize]
+    dwt_norms_real[orient as usize][level as usize]
 }
-
 
 pub(crate) fn opj_dwt_calc_explicit_stepsizes(mut tccp: *mut opj_tccp_t, mut prec: OPJ_UINT32) {
     unsafe {
@@ -154,9 +149,9 @@ pub(crate) fn opj_dwt_calc_explicit_stepsizes(mut tccp: *mut opj_tccp_t, mut pre
                 let mut norm = opj_dwt_getnorm_real(level, orient);
                 stepsize = ((1i32) << gain) as core::ffi::c_double / norm
             }
-            opj_dwt_encode_stepsize(
-                floor(stepsize * 8192.0f64) as OPJ_INT32,
-                prec.wrapping_add(gain) as OPJ_INT32,
+            dwt_encode_stepsize(
+                (stepsize * 8192.0f64).floor() as i32,
+                prec.wrapping_add(gain) as i32,
                 &mut *(*tccp).stepsizes.as_mut_ptr().offset(bandno as isize),
             );
             bandno += 1;
@@ -165,4 +160,3 @@ pub(crate) fn opj_dwt_calc_explicit_stepsizes(mut tccp: *mut opj_tccp_t, mut pre
 }
 /* <summary>                             */
 /* Determine maximum computed resolution level for inverse wavelet transform */
-

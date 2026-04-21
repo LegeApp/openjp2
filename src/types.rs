@@ -33,7 +33,7 @@
 
 use super::c_api_types::*;
 use super::j2k::*;
-use super::jp2::{Jp2State, Jp2ImgState};
+use super::jp2::{Jp2ImgState, Jp2State};
 
 use super::event::opj_event_mgr;
 
@@ -199,7 +199,7 @@ impl EncoderParameters {
             tp_flag: params.tp_flag,
             tcp_mct: params.tcp_mct,
             jpip_on: params.jpip_on,
-                mct_custom: params.mct_custom.clone(),
+            mct_custom: params.mct_custom.clone(),
             max_cs_size: params.max_cs_size,
             rsiz: params.rsiz,
         }
@@ -565,13 +565,17 @@ impl opj_j2k {
     /// Get a reference to the private image. Panics if `None`.
     #[inline]
     pub(crate) fn private_image(&self) -> &opj_image {
-        self.m_private_image.as_deref().expect("m_private_image is None")
+        self.m_private_image
+            .as_deref()
+            .expect("m_private_image is None")
     }
 
     /// Get a mutable reference to the private image. Panics if `None`.
     #[inline]
     pub(crate) fn private_image_mut(&mut self) -> &mut opj_image {
-        self.m_private_image.as_deref_mut().expect("m_private_image is None")
+        self.m_private_image
+            .as_deref_mut()
+            .expect("m_private_image is None")
     }
 
     /// Get a raw pointer to the private image (for legacy APIs that still need `*mut`).
@@ -585,13 +589,17 @@ impl opj_j2k {
     /// Get a reference to the output image. Panics if `None`.
     #[inline]
     pub(crate) fn output_image(&self) -> &opj_image {
-        self.m_output_image.as_deref().expect("m_output_image is None")
+        self.m_output_image
+            .as_deref()
+            .expect("m_output_image is None")
     }
 
     /// Get a mutable reference to the output image. Panics if `None`.
     #[inline]
     pub(crate) fn output_image_mut(&mut self) -> &mut opj_image {
-        self.m_output_image.as_deref_mut().expect("m_output_image is None")
+        self.m_output_image
+            .as_deref_mut()
+            .expect("m_output_image is None")
     }
 }
 

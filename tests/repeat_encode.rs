@@ -298,7 +298,11 @@ fn repeat_decode_safe_api_test2_fixture() {
         unsafe { opj_set_default_decoder_parameters(&mut dec_params) };
         assert_ne!(dec_codec.setup_decoder(&mut dec_params), 0);
         let mut image = dec_codec.read_header(&mut stream).expect("read_header");
-        assert_ne!(dec_codec.decode(&mut stream, &mut image), 0, "decode failed");
+        assert_ne!(
+            dec_codec.decode(&mut stream, &mut image),
+            0,
+            "decode failed"
+        );
         assert_ne!(dec_codec.end_decompress(&mut stream), 0);
     }
 }

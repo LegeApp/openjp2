@@ -1,13 +1,13 @@
 use super::packet_len::*;
 use super::t2_types::*;
 use crate::coders::bio::BioReader;
+use crate::coders::tgt::*;
 use crate::event::*;
 use crate::foundation::math::*;
 use crate::openjpeg::*;
 use crate::pi::PacketCoord;
 use crate::pi::PiIterators;
 use crate::tcd::*;
-use crate::coders::tgt::*;
 
 extern "C" {
     fn memset(_: *mut core::ffi::c_void, _: core::ffi::c_int, _: usize) -> *mut core::ffi::c_void;
@@ -46,31 +46,24 @@ pub(crate) fn opj_t2_decode_packets(
             while let Some(coord) = pis.next_packet(pino) {
                 let mut skip_packet = 0i32;
                 log::debug!(
-          "packet offset=00000166 cmptno={:02} rlvlno={:02} prcno={:03} lyrno={:02}",
-          coord.compno,
-          coord.resno,
-          coord.precno,
-          coord.layno,
-        );
+                    "packet offset=00000166 cmptno={:02} rlvlno={:02} prcno={:03} lyrno={:02}",
+                    coord.compno,
+                    coord.resno,
+                    coord.precno,
+                    coord.layno,
+                );
                 if coord.layno >= (*l_tcp).num_layers_to_decode {
                     skip_packet = 1i32
                 } else if coord.resno
-                    >= (*tcd
-                        .tcd_image
-                        .tiles
-                        .comps
-                        .offset(coord.compno as isize))
-                    .minimum_num_resolutions
+                    >= (*tcd.tcd_image.tiles.comps.offset(coord.compno as isize))
+                        .minimum_num_resolutions
                 {
                     skip_packet = 1i32
                 } else {
                     let mut bandno: OPJ_UINT32 = 0;
-                    let mut tilec: *mut opj_tcd_tilecomp_t = &mut *tcd
-                        .tcd_image
-                        .tiles
-                        .comps
-                        .offset(coord.compno as isize)
-                        as *mut opj_tcd_tilecomp_t;
+                    let mut tilec: *mut opj_tcd_tilecomp_t =
+                        &mut *tcd.tcd_image.tiles.comps.offset(coord.compno as isize)
+                            as *mut opj_tcd_tilecomp_t;
                     let mut res: *mut opj_tcd_resolution_t =
                         &mut *(*tilec).resolutions.offset(coord.resno as isize)
                             as *mut opj_tcd_resolution_t;
@@ -143,13 +136,10 @@ pub(crate) fn opj_t2_decode_packets(
                     l_img_comp = &mut *(*l_image).comps.offset(coord.compno as isize)
                         as *mut opj_image_comp_t;
                     if (*l_img_comp).resno_decoded == 0u32 {
-                        (*l_img_comp).resno_decoded = (*tcd
-                            .tcd_image
-                            .tiles
-                            .comps
-                            .offset(coord.compno as isize))
-                        .minimum_num_resolutions
-                        .wrapping_sub(1u32)
+                        (*l_img_comp).resno_decoded =
+                            (*tcd.tcd_image.tiles.comps.offset(coord.compno as isize))
+                                .minimum_num_resolutions
+                                .wrapping_sub(1u32)
                     }
                 }
                 l_current_data = l_current_data.offset(l_nb_bytes_read as isize);
@@ -420,8 +410,7 @@ fn opj_t2_read_packet_header(
         bandno = 0 as OPJ_UINT32;
         while bandno < (*l_res).numbands {
             let mut l_prc_0: *mut opj_tcd_precinct_t =
-                &mut *(*l_band).precincts.offset(coord.precno as isize)
-                    as *mut opj_tcd_precinct_t;
+                &mut *(*l_band).precincts.offset(coord.precno as isize) as *mut opj_tcd_precinct_t;
             if opj_tcd_is_band_empty(l_band) == 0 {
                 l_nb_code_blocks = (*l_prc_0).cw.wrapping_mul((*l_prc_0).ch);
                 l_cblk = (*l_prc_0).cblks.dec;
@@ -675,8 +664,7 @@ fn opj_t2_read_packet_data(
         bandno = 0 as OPJ_UINT32;
         while bandno < (*l_res).numbands {
             let mut l_prc: *mut opj_tcd_precinct_t =
-                &mut *(*l_band).precincts.offset(coord.precno as isize)
-                    as *mut opj_tcd_precinct_t;
+                &mut *(*l_band).precincts.offset(coord.precno as isize) as *mut opj_tcd_precinct_t;
             if (*l_band).x1 - (*l_band).x0 == 0i32 || (*l_band).y1 - (*l_band).y0 == 0i32 {
                 l_band = l_band.offset(1)
             } else {
@@ -751,7 +739,8 @@ fn opj_t2_read_packet_data(
                                         (l_numchunksalloc as usize).wrapping_mul(
                                             core::mem::size_of::<opj_tcd_seg_data_chunk_t>(),
                                         ),
-                                    ) as *mut opj_tcd_seg_data_chunk_t;
+                                    )
+                                        as *mut opj_tcd_seg_data_chunk_t;
                                     if l_chunks.is_null() {
                                         event_msg!(
                                             p_manager,
@@ -833,8 +822,7 @@ fn opj_t2_skip_packet_data(
         bandno = 0 as OPJ_UINT32;
         while bandno < (*l_res).numbands {
             let mut l_prc: *mut opj_tcd_precinct_t =
-                &mut *(*l_band).precincts.offset(coord.precno as isize)
-                    as *mut opj_tcd_precinct_t;
+                &mut *(*l_band).precincts.offset(coord.precno as isize) as *mut opj_tcd_precinct_t;
             if (*l_band).x1 - (*l_band).x0 == 0i32 || (*l_band).y1 - (*l_band).y0 == 0i32 {
                 l_band = l_band.offset(1)
             } else {

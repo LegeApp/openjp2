@@ -1,169 +1,161 @@
-use crate::openjpeg::*;
-use crate::malloc::*;
-use super::types::*;
-
-extern "C" {
-    fn memcpy(
-        _: *mut core::ffi::c_void,
-        _: *const core::ffi::c_void,
-        _: usize,
-    ) -> *mut core::ffi::c_void;
-}
 use super::int53::*;
 use super::layout::*;
-use super::real97::*;
 use super::partial::*;
+use super::real97::*;
+use super::types::*;
+use crate::malloc::*;
+use crate::openjpeg::*;
 
 /// Core encode procedure using enum dispatch instead of function pointers
-pub(super) fn opj_dwt_encode_procedure(
+pub(super) fn dwt_encode_procedure(
+    tile: DwtTileCompView<'_>,
     mut tilec: *mut opj_tcd_tilecomp_t,
     transform: DwtTransform,
-) -> OPJ_BOOL {
+) -> bool {
     unsafe {
-        let mut i: OPJ_INT32 = 0;
-        let mut w: OPJ_UINT32 = 0;
-        let mut l: OPJ_INT32 = 0;
-        let mut l_cur_res = std::ptr::null_mut::<opj_tcd_resolution_t>();
-        let mut l_last_res = std::ptr::null_mut::<opj_tcd_resolution_t>();
-        let mut tiledp = (*tilec).data;
-        w = ((*tilec).x1 - (*tilec).x0) as OPJ_UINT32;
-        l = (*tilec).numresolutions as OPJ_INT32 - 1i32;
-        l_cur_res = (*tilec).resolutions.offset(l as isize);
-        l_last_res = l_cur_res.offset(-1);
-        let l_count =
-            opj_dwt_max_resolution((*tilec).resolutions, (*tilec).numresolutions) as usize;
+        let w = (tile.x1 - tile.x0) as usize;
+        let h = (tile.y1 - tile.y0) as usize;
+        let l = tile.num_resolutions as isize - 1;
+        let resolutions = tile.resolutions;
+        let l_count = dwt_max_resolution_slice(resolutions) as usize;
         /* overflow check */
         if l_count
             > (usize::MAX).wrapping_div(NB_ELTS_V8 as usize * core::mem::size_of::<OPJ_INT32>())
         {
             /* FIXME event manager error callback */
-            return 0i32;
+            return false;
         }
         let l_elems = l_count * NB_ELTS_V8 as usize;
-        let _bj_buf = AlignedVec::<OPJ_INT32>::new(l_elems, 32);
-        let bj = _bj_buf.as_ref().map_or(std::ptr::null_mut(), |b| b.as_mut_ptr());
-        /* l_elems is equal to 0 when numresolutions == 1 but bj is not used */
-        /* in that case, so do not error out */
-        if l_elems != 0 && bj.is_null() {
-            return 0i32;
-        }
-        i = l;
-        loop {
-            let fresh50 = i;
-            i -= 1;
-            if fresh50 == 0 {
-                break;
-            }
-            let mut j: OPJ_UINT32 = 0;
-            let mut rw: OPJ_UINT32 = 0;
-            let mut rh: OPJ_UINT32 = 0;
-            let mut cas_col: OPJ_INT32 = 0;
-            let mut cas_row: OPJ_INT32 = 0;
-            rw = ((*l_cur_res).x1 - (*l_cur_res).x0) as OPJ_UINT32;
-            rh = ((*l_cur_res).y1 - (*l_cur_res).y0) as OPJ_UINT32;
-            cas_row = (*l_cur_res).x0 & 1i32;
-            cas_col = (*l_cur_res).y0 & 1i32;
+        match transform {
+            DwtTransform::Integer53 => {
+                let tile = tile_i32_view(tilec, tile.num_resolutions, w * h);
+                let tiledp = tile.data.as_mut_ptr();
+                let _bj_buf = AlignedVec::<OPJ_INT32>::new(l_elems, 32);
+                let bj = _bj_buf
+                    .as_ref()
+                    .map_or(std::ptr::null_mut(), |b| b.as_mut_ptr());
+                if l_elems != 0 && bj.is_null() {
+                    return false;
+                }
 
-            /* Perform vertical pass - dispatch based on transform type */
-            j = 0 as OPJ_UINT32;
-            while j + NB_ELTS_V8 - 1 < rw {
-                match transform {
-                    DwtTransform::Integer53 => {
-                        opj_dwt_encode_and_deinterleave_v(
-                            tiledp.offset(j as isize) as *mut core::ffi::c_void,
-                            bj as *mut core::ffi::c_void,
-                            rh,
-                            (cas_col == 0i32) as core::ffi::c_int,
-                            w,
-                            NB_ELTS_V8,
-                        );
+                let mut i = l;
+                let mut l_cur_res = (*tilec).resolutions.offset(l);
+                let mut l_last_res = l_cur_res.offset(-1);
+                loop {
+                    let fresh50 = i;
+                    i -= 1;
+                    if fresh50 == 0 {
+                        break;
                     }
-                    DwtTransform::Real97 => {
-                        opj_dwt_encode_and_deinterleave_v_real(
-                            tiledp.offset(j as isize) as *mut core::ffi::c_void,
-                            bj as *mut core::ffi::c_void,
-                            rh,
-                            (cas_col == 0i32) as core::ffi::c_int,
-                            w,
-                            NB_ELTS_V8,
-                        );
-                    }
-                }
-                j += NB_ELTS_V8;
-            }
-            if j < rw {
-                match transform {
-                    DwtTransform::Integer53 => {
-                        opj_dwt_encode_and_deinterleave_v(
-                            tiledp.offset(j as isize) as *mut core::ffi::c_void,
-                            bj as *mut core::ffi::c_void,
-                            rh,
-                            (cas_col == 0i32) as core::ffi::c_int,
-                            w,
-                            rw.wrapping_sub(j),
-                        );
-                    }
-                    DwtTransform::Real97 => {
-                        opj_dwt_encode_and_deinterleave_v_real(
-                            tiledp.offset(j as isize) as *mut core::ffi::c_void,
-                            bj as *mut core::ffi::c_void,
-                            rh,
-                            (cas_col == 0i32) as core::ffi::c_int,
-                            w,
-                            rw.wrapping_sub(j),
-                        );
-                    }
-                }
-            }
+                    let rw = ((*l_cur_res).x1 - (*l_cur_res).x0) as usize;
+                    let rh = ((*l_cur_res).y1 - (*l_cur_res).y0) as usize;
+                    let cas_row = (*l_cur_res).x0 & 1i32;
+                    let cas_col = (*l_cur_res).y0 & 1i32;
 
-            /* Perform horizontal pass - dispatch based on transform type */
-            j = 0 as OPJ_UINT32;
-            while j < rh {
-                let mut aj = tiledp.offset(j.wrapping_mul(w) as isize);
-                match transform {
-                    DwtTransform::Integer53 => {
-                        opj_dwt_encode_and_deinterleave_h_one_row(
-                            aj as *mut core::ffi::c_void,
-                            bj as *mut core::ffi::c_void,
-                            rw,
-                            if cas_row == 0i32 { 1i32 } else { 0i32 },
-                        );
+                    let tmp = std::slice::from_raw_parts_mut(bj, l_elems);
+
+                    let mut j = 0usize;
+                    while j < rw {
+                        let cols = (rw - j).min(NB_ELTS_V8 as usize);
+                        let array_len = (rh.saturating_sub(1))
+                            .checked_mul(w)
+                            .and_then(|base| base.checked_add(cols))
+                            .expect("integer vertical encode slice length overflow");
+                        let array = std::slice::from_raw_parts_mut(tiledp.add(j), array_len);
+                        encode_and_deinterleave_v_i32_safe(array, tmp, rh, cas_col == 0, w, cols);
+                        j += NB_ELTS_V8 as usize;
                     }
-                    DwtTransform::Real97 => {
-                        opj_dwt_encode_and_deinterleave_h_one_row_real(
-                            aj as *mut core::ffi::c_void,
-                            bj as *mut core::ffi::c_void,
-                            rw,
-                            if cas_row == 0i32 { 1i32 } else { 0i32 },
+
+                    j = 0usize;
+                    while j < rh {
+                        let aj = tiledp.add(j * w);
+                        let row = std::slice::from_raw_parts_mut(aj, rw);
+                        encode_and_deinterleave_h_one_row_i32_safe(
+                            row,
+                            &mut tmp[..rw],
+                            cas_row == 0,
                         );
+                        j += 1;
                     }
+                    l_cur_res = l_last_res;
+                    l_last_res = l_last_res.offset(-1);
                 }
-                j += 1;
             }
-            l_cur_res = l_last_res;
-            l_last_res = l_last_res.offset(-1)
+            DwtTransform::Real97 => {
+                let tile = tile_f32_view(tilec, tile.num_resolutions, w * h);
+                let tiledp = tile.data.as_mut_ptr() as *mut OPJ_INT32;
+                let _bj_buf = AlignedVec::<OPJ_FLOAT32>::new(l_elems, 32);
+                let bj = _bj_buf
+                    .as_ref()
+                    .map_or(std::ptr::null_mut(), |b| b.as_mut_ptr());
+                if l_elems != 0 && bj.is_null() {
+                    return false;
+                }
+
+                let mut i = l;
+                let mut l_cur_res = (*tilec).resolutions.offset(l);
+                let mut l_last_res = l_cur_res.offset(-1);
+                loop {
+                    let fresh50 = i;
+                    i -= 1;
+                    if fresh50 == 0 {
+                        break;
+                    }
+                    let rw = ((*l_cur_res).x1 - (*l_cur_res).x0) as usize;
+                    let rh = ((*l_cur_res).y1 - (*l_cur_res).y0) as usize;
+                    let cas_row = (*l_cur_res).x0 & 1i32;
+                    let cas_col = (*l_cur_res).y0 & 1i32;
+
+                    let tmp = std::slice::from_raw_parts_mut(bj, l_elems);
+
+                    let mut j = 0usize;
+                    while j < rw {
+                        let cols = (rw - j).min(NB_ELTS_V8 as usize);
+                        let array_len = (rh.saturating_sub(1))
+                            .checked_mul(w)
+                            .and_then(|base| base.checked_add(cols))
+                            .expect("real vertical encode slice length overflow");
+                        let array = std::slice::from_raw_parts_mut(
+                            (tiledp as *mut OPJ_FLOAT32).add(j),
+                            array_len,
+                        );
+                        encode_and_deinterleave_v_real_safe(array, tmp, rh, cas_col == 0, w, cols);
+                        j += NB_ELTS_V8 as usize;
+                    }
+
+                    j = 0usize;
+                    while j < rh {
+                        let aj = tiledp.add(j * w);
+                        let row = std::slice::from_raw_parts_mut(aj as *mut OPJ_FLOAT32, rw);
+                        encode_and_deinterleave_h_one_row_real_safe(
+                            row,
+                            &mut tmp[..rw],
+                            rw,
+                            cas_row == 0,
+                        );
+                        j += 1;
+                    }
+                    l_cur_res = l_last_res;
+                    l_last_res = l_last_res.offset(-1);
+                }
+            }
         }
-        drop(_bj_buf);
-        1i32
+        true
     }
 }
 
 /* Forward 5-3 wavelet transform in 2-D. */
 /* </summary>                           */
 
-pub(crate) fn opj_dwt_encode(tilec: *mut opj_tcd_tilecomp_t) -> OPJ_BOOL {
-    opj_dwt_encode_procedure(tilec, DwtTransform::Integer53)
+pub(crate) fn dwt_encode(tile: DwtTileCompI32View<'_>, tilec: *mut opj_tcd_tilecomp_t) -> bool {
+    dwt_encode_procedure(tile.tile, tilec, DwtTransform::Integer53)
 }
 
-pub(crate) fn opj_dwt_decode(
-    p_tcd: &opj_tcd,
-    mut tilec: *mut opj_tcd_tilecomp_t,
-    mut numres: OPJ_UINT32,
-) -> OPJ_BOOL {
+pub(crate) fn dwt_decode(p_tcd: &opj_tcd, tile: DwtDecodeI32View<'_>, numres: u32) -> bool {
     if p_tcd.whole_tile_decoding != 0 {
-        opj_dwt_decode_tile(tilec, numres)
+        dwt_decode_tile(tile, numres)
     } else {
-        opj_dwt_decode_partial_tile(tilec, numres)
+        dwt_decode_partial_tile(tile, numres)
     }
 }
 
@@ -171,98 +163,79 @@ pub(crate) fn opj_dwt_decode(
 /* Get norm of 5-3 wavelet. */
 /* </summary>               */
 
-pub(crate) fn opj_dwt_encode_real(tilec: *mut opj_tcd_tilecomp_t) -> OPJ_BOOL {
-    opj_dwt_encode_procedure(tilec, DwtTransform::Real97)
+pub(crate) fn dwt_encode_real(
+    tile: DwtTileCompF32View<'_>,
+    tilec: *mut opj_tcd_tilecomp_t,
+) -> bool {
+    dwt_encode_procedure(tile.tile, tilec, DwtTransform::Real97)
 }
 
 /* <summary>                */
 /* Get norm of 9-7 wavelet. */
 /* </summary>               */
 
-
 /* </summary>                            */
 
 /* <summary>                            */
 /* Inverse wavelet transform in 2-D.    */
 /* </summary>                           */
-pub(super) fn opj_dwt_decode_tile(mut tilec: *mut opj_tcd_tilecomp_t, mut numres: OPJ_UINT32) -> OPJ_BOOL {
-    unsafe {
-        let mut tr = (*tilec).resolutions;
-        let mut rw = ((*tr).x1 - (*tr).x0) as OPJ_UINT32;
-        let mut rh = ((*tr).y1 - (*tr).y0) as OPJ_UINT32;
-        let mut w = ((*(*tilec)
-            .resolutions
-            .offset((*tilec).minimum_num_resolutions.wrapping_sub(1u32) as isize))
-        .x1 - (*(*tilec)
-            .resolutions
-            .offset((*tilec).minimum_num_resolutions.wrapping_sub(1u32) as isize))
-        .x0) as OPJ_UINT32;
-        if numres == 1 || w == 0 {
-            return 1i32;
-        }
-        let h_count = opj_dwt_max_resolution(tr, numres) as usize;
-        if h_count > (usize::MAX / PARALLEL_COLS_53 / core::mem::size_of::<OPJ_INT32>()) {
-            return 0i32;
-        }
-        let h_elems = h_count * PARALLEL_COLS_53;
-        let mut _h_buf = match AlignedVec::<OPJ_INT32>::new(h_elems, 32) {
-            Some(b) => b,
-            None => return 0i32,
-        };
-        let buf = _h_buf.as_mut_slice();
-
-        // Create tile data slice — boundary unsafe (tilec.data is from C allocation)
-        let max_res = (*tilec)
-            .resolutions
-            .offset((*tilec).minimum_num_resolutions.wrapping_sub(1u32) as isize);
-        let max_rh = ((*max_res).y1 - (*max_res).y0) as usize;
-        let tile_data_len = w as usize * max_rh;
-        let tile_data = std::slice::from_raw_parts_mut((*tilec).data, tile_data_len);
-        let stride = w as usize;
-
-        loop {
-            numres = numres.wrapping_sub(1);
-            if numres == 0 {
-                break;
-            }
-            tr = tr.offset(1);
-            let h_sn = rw as OPJ_INT32;
-            let v_sn = rh as OPJ_INT32;
-            rw = ((*tr).x1 - (*tr).x0) as OPJ_UINT32;
-            rh = ((*tr).y1 - (*tr).y0) as OPJ_UINT32;
-            let h_dn = rw as OPJ_INT32 - h_sn;
-            let h_cas = (*tr).x0 % 2i32;
-            // Horizontal pass
-            for j in 0..rh as usize {
-                let row_start = j * stride;
-                let row_end = row_start + rw as usize;
-                idwt53_h_safe(buf, h_sn, h_dn, h_cas, &mut tile_data[row_start..row_end]);
-            }
-            let v_dn = rh as OPJ_INT32 - v_sn;
-            let v_cas = (*tr).y0 % 2i32;
-            // Vertical pass
-            let mut j = 0u32;
-            while j.wrapping_add(PARALLEL_COLS_53 as u32) <= rw {
-                idwt53_v_safe(buf, v_sn, v_dn, v_cas, tile_data, j as usize, stride, PARALLEL_COLS_53);
-                j += PARALLEL_COLS_53 as u32;
-            }
-            if j < rw {
-                idwt53_v_safe(buf, v_sn, v_dn, v_cas, tile_data, j as usize, stride, (rw - j) as usize);
-            }
-        }
-        1i32
+pub(super) fn dwt_decode_tile(mut tile: DwtDecodeI32View<'_>, numres: u32) -> bool {
+    let resolutions = tile.tile.resolutions;
+    let (mut rw, mut rh) = resolution_span(&resolutions[0]);
+    let (stride, _max_rh) = resolution_span(tile.tile.max_resolution());
+    if numres == 1 || stride == 0 {
+        return true;
     }
+    let h_count = dwt_max_resolution_slice(resolutions) as usize;
+    if h_count > (usize::MAX / PARALLEL_COLS_53 / core::mem::size_of::<OPJ_INT32>()) {
+        return false;
+    }
+    let h_elems = h_count * PARALLEL_COLS_53;
+    let mut _h_buf = match AlignedVec::<OPJ_INT32>::new(h_elems, 32) {
+        Some(b) => b,
+        None => return false,
+    };
+    let buf = _h_buf.as_mut_slice();
+    let tile_data = tile.data;
+
+    for resolution in resolutions.iter().skip(1) {
+        let h_sn = rw as i32;
+        let v_sn = rh as i32;
+        (rw, rh) = resolution_span(resolution);
+        let h_dn = rw as i32 - h_sn;
+        let h_cas = resolution.x0 % 2i32;
+        for j in 0..rh {
+            let row_start = j * stride;
+            let row_end = row_start + rw;
+            idwt53_h_safe(buf, h_sn, h_dn, h_cas, &mut tile_data[row_start..row_end]);
+        }
+        let v_dn = rh as i32 - v_sn;
+        let v_cas = resolution.y0 % 2i32;
+        let mut j = 0usize;
+        while j + PARALLEL_COLS_53 <= rw {
+            idwt53_v_safe(
+                buf,
+                v_sn,
+                v_dn,
+                v_cas,
+                tile_data,
+                j,
+                stride,
+                PARALLEL_COLS_53,
+            );
+            j += PARALLEL_COLS_53;
+        }
+        if j < rw {
+            idwt53_v_safe(buf, v_sn, v_dn, v_cas, tile_data, j, stride, rw - j);
+        }
+    }
+    true
 }
 
-pub(crate) fn opj_dwt_decode_real(
-    p_tcd: &opj_tcd,
-    mut tilec: *mut opj_tcd_tilecomp_t,
-    mut numres: OPJ_UINT32,
-) -> OPJ_BOOL {
+pub(crate) fn dwt_decode_real(p_tcd: &opj_tcd, tile: DwtDecodeF32View<'_>, numres: u32) -> bool {
     if p_tcd.whole_tile_decoding != 0 {
-        opj_dwt_decode_tile_97(tilec, numres)
+        opj_dwt_decode_tile_97(tile, numres) != 0
     } else {
-        opj_dwt_decode_partial_97(tilec, numres)
+        opj_dwt_decode_partial_97(tile, numres) != 0
     }
 }
-

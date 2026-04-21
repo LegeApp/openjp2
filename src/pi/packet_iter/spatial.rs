@@ -1,9 +1,7 @@
 //! Spatial progression orders (RPCL, PCRL, CPRL) for [`super::PacketIterator`].
 //! Logic matches `opj_pi_next_rpcl` / `opj_pi_next_pcrl` / `opj_pi_next_cprl` in `opj_pi.rs`.
 
-use crate::foundation::math::{
-    opj_uint64_ceildiv_res_uint32, opj_uint_floordivpow2, opj_uint_min,
-};
+use crate::foundation::math::{opj_uint64_ceildiv_res_uint32, opj_uint_floordivpow2, opj_uint_min};
 
 use super::{accumulate_min_dx_dy, Packet, PacketCoord, PacketIterator, PiError};
 
@@ -87,10 +85,11 @@ pub(crate) fn next_rpcl(pi: &mut PacketIterator) -> Result<Option<Packet>, PiErr
                         if pi.state.x < w.tx1 {
                             pi.state.compno = poc.compno0;
                         } else {
-                            pi.state.y = pi
-                                .state
-                                .y
-                                .wrapping_add(pi.state.dy.wrapping_sub(pi.state.y.wrapping_rem(pi.state.dy)));
+                            pi.state.y = pi.state.y.wrapping_add(
+                                pi.state
+                                    .dy
+                                    .wrapping_sub(pi.state.y.wrapping_rem(pi.state.dy)),
+                            );
                             current_block = 6450636197030046351;
                             break 'inner2;
                         }
@@ -174,10 +173,11 @@ pub(crate) fn next_rpcl(pi: &mut PacketIterator) -> Result<Option<Packet>, PiErr
                     current_block = 2606304779496145856;
                     continue 'outer;
                 } else {
-                    pi.state.x = pi
-                        .state
-                        .x
-                        .wrapping_add(pi.state.dx.wrapping_sub(pi.state.x.wrapping_rem(pi.state.dx)));
+                    pi.state.x = pi.state.x.wrapping_add(
+                        pi.state
+                            .dx
+                            .wrapping_sub(pi.state.x.wrapping_rem(pi.state.dx)),
+                    );
                     current_block = 3123434771885419771;
                 }
             }
@@ -232,10 +232,11 @@ pub(crate) fn next_pcrl(pi: &mut PacketIterator) -> Result<Option<Packet>, PiErr
                     if pi.state.x < w.tx1 {
                         pi.state.compno = poc.compno0;
                     } else {
-                        pi.state.y = pi
-                            .state
-                            .y
-                            .wrapping_add(pi.state.dy.wrapping_sub(pi.state.y.wrapping_rem(pi.state.dy)));
+                        pi.state.y = pi.state.y.wrapping_add(
+                            pi.state
+                                .dy
+                                .wrapping_sub(pi.state.y.wrapping_rem(pi.state.dy)),
+                        );
                         current_block = 7245201122033322888;
                         break 'inner1;
                     }
@@ -269,7 +270,9 @@ pub(crate) fn next_pcrl(pi: &mut PacketIterator) -> Result<Option<Packet>, PiErr
                             pi.state.resno = poc.resno0;
                         } else {
                             pi.state.x = pi.state.x.wrapping_add(
-                                pi.state.dx.wrapping_sub(pi.state.x.wrapping_rem(pi.state.dx)),
+                                pi.state
+                                    .dx
+                                    .wrapping_sub(pi.state.x.wrapping_rem(pi.state.dx)),
                             );
                             current_block = 8845338526596852646;
                             break 'inner2;
@@ -302,10 +305,14 @@ pub(crate) fn next_pcrl(pi: &mut PacketIterator) -> Result<Option<Packet>, PiErr
                         continue;
                     }
 
-                    trx0 = opj_uint64_ceildiv_res_uint32(tile.tx0 as u64, (comp.dx as u64) << levelno);
-                    try0 = opj_uint64_ceildiv_res_uint32(tile.ty0 as u64, (comp.dy as u64) << levelno);
-                    trx1 = opj_uint64_ceildiv_res_uint32(tile.tx1 as u64, (comp.dx as u64) << levelno);
-                    try1 = opj_uint64_ceildiv_res_uint32(tile.ty1 as u64, (comp.dy as u64) << levelno);
+                    trx0 =
+                        opj_uint64_ceildiv_res_uint32(tile.tx0 as u64, (comp.dx as u64) << levelno);
+                    try0 =
+                        opj_uint64_ceildiv_res_uint32(tile.ty0 as u64, (comp.dy as u64) << levelno);
+                    trx1 =
+                        opj_uint64_ceildiv_res_uint32(tile.tx1 as u64, (comp.dx as u64) << levelno);
+                    try1 =
+                        opj_uint64_ceildiv_res_uint32(tile.ty1 as u64, (comp.dy as u64) << levelno);
                     rpx = res.pdx.wrapping_add(levelno);
                     rpy = res.pdy.wrapping_add(levelno);
 
@@ -338,12 +345,18 @@ pub(crate) fn next_pcrl(pi: &mut PacketIterator) -> Result<Option<Packet>, PiErr
                         continue;
                     }
                     prci = opj_uint_floordivpow2(
-                        opj_uint64_ceildiv_res_uint32(pi.state.x as u64, (comp.dx as u64) << levelno),
+                        opj_uint64_ceildiv_res_uint32(
+                            pi.state.x as u64,
+                            (comp.dx as u64) << levelno,
+                        ),
                         res.pdx,
                     )
                     .wrapping_sub(opj_uint_floordivpow2(trx0, res.pdx));
                     prcj = opj_uint_floordivpow2(
-                        opj_uint64_ceildiv_res_uint32(pi.state.y as u64, (comp.dy as u64) << levelno),
+                        opj_uint64_ceildiv_res_uint32(
+                            pi.state.y as u64,
+                            (comp.dy as u64) << levelno,
+                        ),
                         res.pdy,
                     )
                     .wrapping_sub(opj_uint_floordivpow2(try0, res.pdy));
@@ -373,7 +386,9 @@ fn min_dx_dy_for_component(comp: &super::PiComponent) -> Result<(u32, u32), PiEr
             .wrapping_sub(1)
             .wrapping_sub(resno);
         if exp_x < 32 {
-            let denom = (1u32).checked_shl(exp_x).ok_or(PiError::Overflow("dx shift"))?;
+            let denom = (1u32)
+                .checked_shl(exp_x)
+                .ok_or(PiError::Overflow("dx shift"))?;
             if comp.dx <= u32::MAX / denom {
                 let ddx = comp.dx.wrapping_mul(1u32 << exp_x);
                 dx_acc = if dx_acc == 0 {
@@ -389,7 +404,9 @@ fn min_dx_dy_for_component(comp: &super::PiComponent) -> Result<(u32, u32), PiEr
             .wrapping_sub(1)
             .wrapping_sub(resno);
         if exp_y < 32 {
-            let denom = (1u32).checked_shl(exp_y).ok_or(PiError::Overflow("dy shift"))?;
+            let denom = (1u32)
+                .checked_shl(exp_y)
+                .ok_or(PiError::Overflow("dy shift"))?;
             if comp.dy <= u32::MAX / denom {
                 let ddy = comp.dy.wrapping_mul(1u32 << exp_y);
                 dy_acc = if dy_acc == 0 {
@@ -491,10 +508,11 @@ pub(crate) fn next_cprl(pi: &mut PacketIterator) -> Result<Option<Packet>, PiErr
                         if pi.state.x < w.tx1 {
                             pi.state.resno = poc.resno0;
                         } else {
-                            pi.state.y = pi
-                                .state
-                                .y
-                                .wrapping_add(pi.state.dy.wrapping_sub(pi.state.y.wrapping_rem(pi.state.dy)));
+                            pi.state.y = pi.state.y.wrapping_add(
+                                pi.state
+                                    .dy
+                                    .wrapping_sub(pi.state.y.wrapping_rem(pi.state.dy)),
+                            );
                             current_block = 18153031941552419006;
                             break 'inner2;
                         }
@@ -527,10 +545,14 @@ pub(crate) fn next_cprl(pi: &mut PacketIterator) -> Result<Option<Packet>, PiErr
                         continue;
                     }
 
-                    trx0 = opj_uint64_ceildiv_res_uint32(tile.tx0 as u64, (comp.dx as u64) << levelno);
-                    try0 = opj_uint64_ceildiv_res_uint32(tile.ty0 as u64, (comp.dy as u64) << levelno);
-                    trx1 = opj_uint64_ceildiv_res_uint32(tile.tx1 as u64, (comp.dx as u64) << levelno);
-                    try1 = opj_uint64_ceildiv_res_uint32(tile.ty1 as u64, (comp.dy as u64) << levelno);
+                    trx0 =
+                        opj_uint64_ceildiv_res_uint32(tile.tx0 as u64, (comp.dx as u64) << levelno);
+                    try0 =
+                        opj_uint64_ceildiv_res_uint32(tile.ty0 as u64, (comp.dy as u64) << levelno);
+                    trx1 =
+                        opj_uint64_ceildiv_res_uint32(tile.tx1 as u64, (comp.dx as u64) << levelno);
+                    try1 =
+                        opj_uint64_ceildiv_res_uint32(tile.ty1 as u64, (comp.dy as u64) << levelno);
                     rpx = res.pdx.wrapping_add(levelno);
                     rpy = res.pdy.wrapping_add(levelno);
 
@@ -563,12 +585,18 @@ pub(crate) fn next_cprl(pi: &mut PacketIterator) -> Result<Option<Packet>, PiErr
                         continue;
                     }
                     prci = opj_uint_floordivpow2(
-                        opj_uint64_ceildiv_res_uint32(pi.state.x as u64, (comp.dx as u64) << levelno),
+                        opj_uint64_ceildiv_res_uint32(
+                            pi.state.x as u64,
+                            (comp.dx as u64) << levelno,
+                        ),
                         res.pdx,
                     )
                     .wrapping_sub(opj_uint_floordivpow2(trx0, res.pdx));
                     prcj = opj_uint_floordivpow2(
-                        opj_uint64_ceildiv_res_uint32(pi.state.y as u64, (comp.dy as u64) << levelno),
+                        opj_uint64_ceildiv_res_uint32(
+                            pi.state.y as u64,
+                            (comp.dy as u64) << levelno,
+                        ),
                         res.pdy,
                     )
                     .wrapping_sub(opj_uint_floordivpow2(try0, res.pdy));
@@ -577,10 +605,11 @@ pub(crate) fn next_cprl(pi: &mut PacketIterator) -> Result<Option<Packet>, PiErr
                     current_block = 15594839951440953787;
                     continue 'outer;
                 } else {
-                    pi.state.x = pi
-                        .state
-                        .x
-                        .wrapping_add(pi.state.dx.wrapping_sub(pi.state.x.wrapping_rem(pi.state.dx)));
+                    pi.state.x = pi.state.x.wrapping_add(
+                        pi.state
+                            .dx
+                            .wrapping_sub(pi.state.x.wrapping_rem(pi.state.dx)),
+                    );
                     current_block = 10692455896603418738;
                 }
             }

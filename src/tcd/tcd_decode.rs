@@ -1,8 +1,8 @@
 //! Decoder tile pipeline (T2 → T1 → DWT → MCT → DC shift) and output packing.
 
-use crate::foundation::consts::*;
 use crate::dwt::*;
 use crate::event::*;
+use crate::foundation::consts::*;
 use crate::foundation::math::*;
 use crate::mct::*;
 use crate::openjpeg::*;
@@ -98,13 +98,17 @@ fn opj_tcd_dwt_decode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
                     {
                         #[cfg(feature = "profiler")]
                         let _span = Span::new(Section::Dwt);
-                        dwt_result = opj_dwt_decode(
-                            p_tcd,
+                        let tile_view = make_dwt_decode_i32_view(
                             l_tile_comp,
                             (*l_img_comp).resno_decoded.wrapping_add(1u32),
                         );
+                        dwt_result = dwt_decode(
+                            p_tcd,
+                            tile_view,
+                            (*l_img_comp).resno_decoded.wrapping_add(1u32),
+                        );
                     }
-                    if dwt_result == 0 {
+                    if !dwt_result {
                         return 0i32;
                     }
                 } else {
@@ -112,13 +116,17 @@ fn opj_tcd_dwt_decode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
                     {
                         #[cfg(feature = "profiler")]
                         let _span = Span::new(Section::Dwt);
-                        dwt_result = opj_dwt_decode_real(
-                            p_tcd,
+                        let tile_view = make_dwt_decode_f32_view(
                             l_tile_comp,
                             (*l_img_comp).resno_decoded.wrapping_add(1u32),
                         );
+                        dwt_result = dwt_decode_real(
+                            p_tcd,
+                            tile_view,
+                            (*l_img_comp).resno_decoded.wrapping_add(1u32),
+                        );
                     }
-                    if dwt_result == 0 {
+                    if !dwt_result {
                         return 0i32;
                     }
                 }

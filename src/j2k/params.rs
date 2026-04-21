@@ -176,7 +176,10 @@ pub(crate) fn opj_j2k_read_SPCod_SPCoc(
     l_tccp.cblkw = opj_read_bytes_at(buf, off, 1).wrapping_add(2u32);
     // SPcod (F) / SPcoc (C) — cblkh
     l_tccp.cblkh = opj_read_bytes_at(buf, off, 1).wrapping_add(2u32);
-    if l_tccp.cblkw > 10u32 || l_tccp.cblkh > 10u32 || l_tccp.cblkw.wrapping_add(l_tccp.cblkh) > 12u32 {
+    if l_tccp.cblkw > 10u32
+        || l_tccp.cblkh > 10u32
+        || l_tccp.cblkw.wrapping_add(l_tccp.cblkh) > 12u32
+    {
         event_msg!(
             p_manager,
             EVT_ERROR,

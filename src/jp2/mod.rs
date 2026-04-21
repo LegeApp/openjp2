@@ -1,6 +1,6 @@
+use bitflags::bitflags;
 #[allow(unused_imports)] // re-exported to submodules via `use super::*`
 use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
-use bitflags::bitflags;
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 
@@ -13,17 +13,17 @@ mod read;
 mod state;
 mod write;
 use boxes::{HeaderWriter, Jp2BoxHeader};
-use errors::{Jp2Error, Jp2Result};
-use read::*;
-pub(crate) use read::opj_jp2_read_header;
-pub(crate) use write::{opj_jp2_encode, opj_jp2_end_compress, opj_jp2_start_compress};
 pub(crate) use color::opj_jp2_apply_color_postprocessing;
+use errors::{Jp2Error, Jp2Result};
+pub(crate) use read::opj_jp2_read_header;
+use read::*;
+pub(crate) use write::{opj_jp2_encode, opj_jp2_end_compress, opj_jp2_start_compress};
 
-use crate::foundation::consts::*;
 use super::event::*;
 use super::j2k::*;
 use super::openjpeg::*;
 use super::stream::*;
+use crate::foundation::consts::*;
 #[cfg(feature = "profiler")]
 use crate::foundation::profiler::*;
 

@@ -1,37 +1,4 @@
-use crate::openjpeg::*;
 use super::types::*;
-
-pub(super) fn opj_dwt_deinterleave_h(
-    mut a: *const OPJ_INT32,
-    mut b: *mut OPJ_INT32,
-    mut dn: OPJ_INT32,
-    mut sn: OPJ_INT32,
-    mut cas: OPJ_INT32,
-) {
-    unsafe {
-        let mut i: OPJ_INT32 = 0;
-        let mut l_dest = b;
-        let mut l_src = a.offset(cas as isize);
-        i = 0i32;
-        while i < sn {
-            let fresh0 = l_dest;
-            l_dest = l_dest.offset(1);
-            *fresh0 = *l_src;
-            l_src = l_src.offset(2);
-            i += 1
-        }
-        l_dest = b.offset(sn as isize);
-        l_src = a.offset(1).offset(-(cas as isize));
-        i = 0i32;
-        while i < dn {
-            let fresh1 = l_dest;
-            l_dest = l_dest.offset(1);
-            *fresh1 = *l_src;
-            l_src = l_src.offset(2);
-            i += 1
-        }
-    }
-}
 
 /// Safe horizontal 5-3 inverse DWT for one row.
 /// Interleaves from row into buf, applies inverse wavelet, copies result back.
@@ -90,5 +57,3 @@ pub(super) fn idwt53_v_safe(
         }
     }
 }
-
-

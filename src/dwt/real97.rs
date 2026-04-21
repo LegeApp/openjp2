@@ -1,12 +1,11 @@
-use crate::foundation::math::*;
-use crate::openjpeg::*;
-use crate::numeric::sparse_array::*;
-use crate::malloc::*;
 use super::types::*;
+use crate::foundation::math::*;
+use crate::malloc::*;
+use crate::numeric::sparse_array::*;
+use crate::openjpeg::*;
 
-
-use super::partial::*;
 use super::layout::*;
+use super::partial::*;
 
 // ============================================================================
 // Safe scalar forward 9-7 DWT kernels
@@ -14,13 +13,7 @@ use super::layout::*;
 
 /// Safe version: Scale interleaved low/high coefficients
 /// Replaces pointer arithmetic with slice indexing
-fn encode_step1_combined_safe(
-    buf: &mut [f32],
-    iters_c1: usize,
-    iters_c2: usize,
-    c1: f32,
-    c2: f32,
-) {
+fn encode_step1_combined_safe(buf: &mut [f32], iters_c1: usize, iters_c2: usize, c1: f32, c2: f32) {
     debug_assert!((iters_c1 as i32 - iters_c2 as i32).abs() <= 1);
 
     let iters_common = iters_c1.min(iters_c2);
@@ -45,8 +38,8 @@ fn encode_step1_combined_safe(
 /// where fw starts at b+1, and the loop updates fw[-1] based on neighbors.
 fn encode_step2_safe(
     buf: &mut [f32],
-    fl_start: usize,  // "fl" pointer initial position
-    fw_start: usize,  // "fw" pointer initial position (typically b + 1)
+    fl_start: usize, // "fl" pointer initial position
+    fw_start: usize, // "fw" pointer initial position (typically b + 1)
     end: usize,
     m: usize,
     c: f32,
@@ -78,26 +71,52 @@ fn encode_step2_safe(
 fn encode_1_real_safe(buf: &mut [f32], dn: usize, sn: usize, cas: usize) {
     assert!(dn + sn > 1);
 
-
-
     let (a, b) = if cas == 0 { (0, 1) } else { (1, 0) };
 
     // Four lifting steps with alpha, beta, gamma, delta constants
-    encode_step2_safe(buf, a, b + 1, dn, (dn as i32).min(sn as i32 - b as i32).max(0) as usize, opj_dwt_alpha);
-    encode_step2_safe(buf, b, a + 1, sn, (sn as i32).min(dn as i32 - a as i32).max(0) as usize, opj_dwt_beta);
-    encode_step2_safe(buf, a, b + 1, dn, (dn as i32).min(sn as i32 - b as i32).max(0) as usize, opj_dwt_gamma);
-    encode_step2_safe(buf, b, a + 1, sn, (sn as i32).min(dn as i32 - a as i32).max(0) as usize, opj_dwt_delta);
+    encode_step2_safe(
+        buf,
+        a,
+        b + 1,
+        dn,
+        (dn as i32).min(sn as i32 - b as i32).max(0) as usize,
+        dwt_alpha,
+    );
+    encode_step2_safe(
+        buf,
+        b,
+        a + 1,
+        sn,
+        (sn as i32).min(dn as i32 - a as i32).max(0) as usize,
+        dwt_beta,
+    );
+    encode_step2_safe(
+        buf,
+        a,
+        b + 1,
+        dn,
+        (dn as i32).min(sn as i32 - b as i32).max(0) as usize,
+        dwt_gamma,
+    );
+    encode_step2_safe(
+        buf,
+        b,
+        a + 1,
+        sn,
+        (sn as i32).min(dn as i32 - a as i32).max(0) as usize,
+        dwt_delta,
+    );
 
     // Final scaling step
     if a == 0 {
-        encode_step1_combined_safe(buf, sn, dn, opj_invK, opj_K);
+        encode_step1_combined_safe(buf, sn, dn, dwt_invK, dwt_K);
     } else {
-        encode_step1_combined_safe(buf, dn, sn, opj_K, opj_invK);
+        encode_step1_combined_safe(buf, dn, sn, dwt_K, dwt_invK);
     }
 }
 
 /// Safe version: Horizontal row encode with deinterleave
-fn encode_and_deinterleave_h_one_row_real_safe(
+pub(super) fn encode_and_deinterleave_h_one_row_real_safe(
     row: &mut [f32],
     tmp: &mut [f32],
     width: usize,
@@ -132,6 +151,36 @@ fn deinterleave_h_f32(src: &[f32], dst: &mut [f32], dn: usize, sn: usize, cas: u
     // Copy high-pass coefficients (every 2nd element starting at 1-cas)
     for i in 0..dn {
         dst[sn + i] = src[(1 - cas) + 2 * i];
+    }
+}
+
+/// Safe version: Vertical column encode with deinterleave
+pub(super) fn encode_and_deinterleave_v_real_safe(
+    array: &mut [f32],
+    tmp: &mut [f32],
+    height: usize,
+    even: bool,
+    stride_width: usize,
+    cols: usize,
+) {
+    let sn = ((height + if even { 1 } else { 0 }) / 2) as i32;
+    let dn = height as i32 - sn;
+    if height == 1 {
+        return;
+    }
+
+    // Phase 1: interleave columns from tile into packed tmp buffer
+    // This is a simplified version - for now we'll delegate to the unsafe version
+    // TODO: Implement fully safe version
+    unsafe {
+        opj_dwt_encode_and_deinterleave_v_real(
+            array.as_mut_ptr() as *mut core::ffi::c_void,
+            tmp.as_mut_ptr() as *mut core::ffi::c_void,
+            height as u32,
+            if even { 1 } else { 0 },
+            stride_width as u32,
+            cols as u32,
+        );
     }
 }
 
@@ -202,19 +251,43 @@ fn v8_encode_1_real_safe(buf: &mut [f32], dn: usize, sn: usize, even: bool) {
     let (a, b) = if even { (0, 1) } else { (1, 0) };
 
     // Four lifting steps with alpha, beta, gamma, delta
-    v8_encode_step2_safe(buf, a * nb, (b + 1) * nb, dn, (dn as i32).min(sn as i32 - b as i32).max(0) as usize, opj_dwt_alpha);
-    v8_encode_step2_safe(buf, b * nb, (a + 1) * nb, sn, (sn as i32).min(dn as i32 - a as i32).max(0) as usize, opj_dwt_beta);
-    v8_encode_step2_safe(buf, a * nb, (b + 1) * nb, dn, (dn as i32).min(sn as i32 - b as i32).max(0) as usize, opj_dwt_gamma);
-    v8_encode_step2_safe(buf, b * nb, (a + 1) * nb, sn, (sn as i32).min(dn as i32 - a as i32).max(0) as usize, opj_dwt_delta);
+    v8_encode_step2_safe(
+        buf,
+        a * nb,
+        (b + 1) * nb,
+        dn,
+        (dn as i32).min(sn as i32 - b as i32).max(0) as usize,
+        dwt_alpha,
+    );
+    v8_encode_step2_safe(
+        buf,
+        b * nb,
+        (a + 1) * nb,
+        sn,
+        (sn as i32).min(dn as i32 - a as i32).max(0) as usize,
+        dwt_beta,
+    );
+    v8_encode_step2_safe(
+        buf,
+        a * nb,
+        (b + 1) * nb,
+        dn,
+        (dn as i32).min(sn as i32 - b as i32).max(0) as usize,
+        dwt_gamma,
+    );
+    v8_encode_step2_safe(
+        buf,
+        b * nb,
+        (a + 1) * nb,
+        sn,
+        (sn as i32).min(dn as i32 - a as i32).max(0) as usize,
+        dwt_delta,
+    );
 
     // Final scaling
-    v8_encode_step1_safe(buf, b * nb, dn, opj_K);
-    v8_encode_step1_safe(buf, a * nb, sn, opj_invK);
+    v8_encode_step1_safe(buf, b * nb, dn, dwt_K);
+    v8_encode_step1_safe(buf, a * nb, sn, dwt_invK);
 }
-
-// ============================================================================
-// Safe v8 packed decode kernels (inverse 9-7)
-// ============================================================================
 
 /// Safe v8 decode step1: scale every NB-wide group from start..end at stride 2*NB
 /// w_offset is the flat f32 index of the band start (wavelet[a] or wavelet[b])
@@ -281,26 +354,58 @@ fn v8_decode_safe(
     let two_invK = 1.625_732_4_f32;
 
     let (a, b) = if cas == 0 {
-        if dn <= 0 && sn <= 1 { return; }
+        if dn <= 0 && sn <= 1 {
+            return;
+        }
         (0usize, 1usize)
     } else {
-        if sn <= 0 && dn <= 1 { return; }
+        if sn <= 0 && dn <= 1 {
+            return;
+        }
         (1usize, 0usize)
     };
 
     // Step 1: scale low-pass (a) and high-pass (b) bands
-    v8_decode_step1_safe(buf, a * nb, win_l_x0, win_l_x1, opj_K);
-    v8_decode_step1_safe(buf, b * nb, win_h_x0, win_h_x1, two_invK);
+    v8_decode_step1_safe(buf, a * nb, win_l_x0, win_l_x1, dwt_K);
+    v8_decode_step1_safe(buf, b * nb, win_h_x0, win_h_x1, twdwt_invK);
 
     // Four inverse lifting steps (delta → gamma → beta → alpha)
-    v8_decode_step2_safe(buf, b * nb, (a + 1) * nb, win_l_x0, win_l_x1,
-        (sn.min(dn - a as i32)).max(0) as usize, -opj_dwt_delta);
-    v8_decode_step2_safe(buf, a * nb, (b + 1) * nb, win_h_x0, win_h_x1,
-        (dn.min(sn - b as i32)).max(0) as usize, -opj_dwt_gamma);
-    v8_decode_step2_safe(buf, b * nb, (a + 1) * nb, win_l_x0, win_l_x1,
-        (sn.min(dn - a as i32)).max(0) as usize, -opj_dwt_beta);
-    v8_decode_step2_safe(buf, a * nb, (b + 1) * nb, win_h_x0, win_h_x1,
-        (dn.min(sn - b as i32)).max(0) as usize, -opj_dwt_alpha);
+    v8_decode_step2_safe(
+        buf,
+        b * nb,
+        (a + 1) * nb,
+        win_l_x0,
+        win_l_x1,
+        (sn.min(dn - a as i32)).max(0) as usize,
+        -dwt_delta,
+    );
+    v8_decode_step2_safe(
+        buf,
+        a * nb,
+        (b + 1) * nb,
+        win_h_x0,
+        win_h_x1,
+        (dn.min(sn - b as i32)).max(0) as usize,
+        -dwt_gamma,
+    );
+    v8_decode_step2_safe(
+        buf,
+        b * nb,
+        (a + 1) * nb,
+        win_l_x0,
+        win_l_x1,
+        (sn.min(dn - a as i32)).max(0) as usize,
+        -dwt_beta,
+    );
+    v8_decode_step2_safe(
+        buf,
+        a * nb,
+        (b + 1) * nb,
+        win_h_x0,
+        win_h_x1,
+        (dn.min(sn - b as i32)).max(0) as usize,
+        -dwt_alpha,
+    );
 }
 
 // ============================================================================
@@ -701,7 +806,15 @@ pub(super) fn opj_v8dwt_decode_step2(
         let w_idx = (w as *mut f32).offset_from(base) as usize;
         let max_offset = w_idx + 2 * nb * end.max(m) as usize + nb;
         let buf = std::slice::from_raw_parts_mut(base, max_offset);
-        v8_decode_step2_safe(buf, l_idx, w_idx, start as usize, end as usize, m as usize, c);
+        v8_decode_step2_safe(
+            buf,
+            l_idx,
+            w_idx,
+            start as usize,
+            end as usize,
+            m as usize,
+            c,
+        );
     }
 }
 /* Inverse 9-7 wavelet transform in 1-D */
@@ -715,7 +828,9 @@ pub(super) fn opj_v8dwt_decode(dwt: &opj_v8dwt_t) {
         let buf = std::slice::from_raw_parts_mut(dwt.wavelet as *mut f32, buf_len);
         v8_decode_safe(
             buf,
-            sn, dn, dwt.cas,
+            sn,
+            dn,
+            dwt.cas,
             dwt.win_l_x0 as usize,
             dwt.win_l_x1 as usize,
             dwt.win_h_x0 as usize,
@@ -728,7 +843,10 @@ pub(super) fn opj_v8dwt_decode(dwt: &opj_v8dwt_t) {
 /* Inverse 9-7 wavelet transform in 2-D. */
 /* </summary>                            */
 
-pub(super) fn opj_dwt_decode_tile_97(mut tilec: *mut opj_tcd_tilecomp_t, mut numres: OPJ_UINT32) -> OPJ_BOOL {
+pub(super) fn opj_dwt_decode_tile_97(
+    mut tilec: *mut opj_tcd_tilecomp_t,
+    mut numres: OPJ_UINT32,
+) -> OPJ_BOOL {
     unsafe {
         let mut h = opj_v8dwt_t {
             wavelet: std::ptr::null_mut::<opj_v8_t>(),
@@ -888,7 +1006,6 @@ pub(super) fn opj_dwt_decode_tile_97(mut tilec: *mut opj_tcd_tilecomp_t, mut num
     }
 }
 
-
 pub(super) fn opj_dwt_decode_partial_97(
     mut tilec: *mut opj_tcd_tilecomp_t,
     mut numres: OPJ_UINT32,
@@ -1001,46 +1118,34 @@ pub(super) fn opj_dwt_decode_partial_97(
             v.cas = (*tr).y0 % 2i32;
             /* Get the subband coordinates for the window of interest */
             /* LL band */
-            opj_dwt_get_band_coordinates(
-                tilec,
+            let (win_ll_x0, win_ll_y0, win_ll_x1, win_ll_y1) = dwt_band_coordinates(
+                (*tilec).numresolutions,
                 resno,
-                0 as OPJ_UINT32,
+                0,
                 win_tcx0,
                 win_tcy0,
                 win_tcx1,
                 win_tcy1,
-                &mut win_ll_x0,
-                &mut win_ll_y0,
-                &mut win_ll_x1,
-                &mut win_ll_y1,
             );
             /* HL band */
-            opj_dwt_get_band_coordinates(
-                tilec,
+            let (win_hl_x0, _win_hl_y0, win_hl_x1, _win_hl_y1) = dwt_band_coordinates(
+                (*tilec).num_resolutions,
                 resno,
-                1 as OPJ_UINT32,
+                1,
                 win_tcx0,
                 win_tcy0,
                 win_tcx1,
                 win_tcy1,
-                &mut win_hl_x0,
-                std::ptr::null_mut::<OPJ_UINT32>(),
-                &mut win_hl_x1,
-                std::ptr::null_mut::<OPJ_UINT32>(),
             );
             /* LH band */
-            opj_dwt_get_band_coordinates(
-                tilec,
+            let (_win_lh_x0, win_lh_y0, _win_lh_x1, win_lh_y1) = dwt_band_coordinates(
+                (*tilec).num_resolutions,
                 resno,
-                2 as OPJ_UINT32,
+                2,
                 win_tcx0,
                 win_tcy0,
                 win_tcx1,
                 win_tcy1,
-                std::ptr::null_mut::<OPJ_UINT32>(),
-                &mut win_lh_y0,
-                std::ptr::null_mut::<OPJ_UINT32>(),
-                &mut win_lh_y1,
             );
             /* Beware: band index for non-LL0 resolution are 0=HL, 1=LH and 2=HH */
             tr_ll_x0 = (*tr).bands[1_usize].x0 as OPJ_UINT32;
@@ -1058,25 +1163,25 @@ pub(super) fn opj_dwt_decode_partial_97(
             win_hl_x1 = opj_uint_subs(win_hl_x1, tr_hl_x0);
             win_lh_y0 = opj_uint_subs(win_lh_y0, tr_lh_y0);
             win_lh_y1 = opj_uint_subs(win_lh_y1, tr_lh_y0);
-            opj_dwt_segment_grow(
+            dwt_segment_grow(
                 filter_width,
                 h.sn as OPJ_UINT32,
                 &mut win_ll_x0,
                 &mut win_ll_x1,
             );
-            opj_dwt_segment_grow(
+            dwt_segment_grow(
                 filter_width,
                 h.dn as OPJ_UINT32,
                 &mut win_hl_x0,
                 &mut win_hl_x1,
             );
-            opj_dwt_segment_grow(
+            dwt_segment_grow(
                 filter_width,
                 v.sn as OPJ_UINT32,
                 &mut win_ll_y0,
                 &mut win_ll_y1,
             );
-            opj_dwt_segment_grow(
+            dwt_segment_grow(
                 filter_width,
                 v.dn as OPJ_UINT32,
                 &mut win_lh_y0,
@@ -1245,5 +1350,3 @@ pub(super) fn opj_dwt_decode_partial_97(
         1i32
     }
 }
-
-
