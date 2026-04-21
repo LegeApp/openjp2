@@ -158,41 +158,24 @@ pub(crate) fn opj_tcd_get_encoder_input_buffer_size(mut p_tcd: &mut opj_tcd) -> 
 
 fn opj_tcd_dc_level_shift_encode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
     unsafe {
-        let mut compno: OPJ_UINT32 = 0;
-        let mut l_tile_comp = std::ptr::null_mut::<opj_tcd_tilecomp_t>();
-        let mut l_tccp = std::ptr::null_mut::<opj_tccp_t>();
-        let mut l_img_comp = std::ptr::null_mut::<opj_image_comp_t>();
-        let mut l_nb_elem: OPJ_SIZE_T = 0;
-        let mut i: OPJ_SIZE_T = 0;
-        let mut l_current_ptr = std::ptr::null_mut::<OPJ_INT32>();
-        l_tile_comp = p_tcd.tcd_image.tiles.comps;
-        l_tccp = (*p_tcd.tcp).tccps.as_mut_ptr();
-        l_img_comp = (*p_tcd.image).comps;
-        compno = 0 as OPJ_UINT32;
-        while compno < p_tcd.tcd_image.tiles.numcomps {
-            l_current_ptr = (*l_tile_comp).data;
-            l_nb_elem = (((*l_tile_comp).x1 - (*l_tile_comp).x0) as OPJ_SIZE_T)
-                .wrapping_mul(((*l_tile_comp).y1 - (*l_tile_comp).y0) as OPJ_SIZE_T);
-            if (*l_tccp).qmfbid == 1u32 {
-                i = 0 as OPJ_SIZE_T;
-                while i < l_nb_elem {
-                    *l_current_ptr -= (*l_tccp).m_dc_level_shift;
-                    l_current_ptr = l_current_ptr.offset(1);
-                    i += 1;
+        let numcomps = p_tcd.tcd_image.tiles.numcomps as usize;
+        let tile_comps = std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps);
+        let tccps = std::slice::from_raw_parts_mut((*p_tcd.tcp).tccps.as_mut_ptr(), numcomps);
+        for (tile_comp, tccp) in tile_comps.iter_mut().zip(tccps.iter()) {
+            let elem_count =
+                ((tile_comp.x1 - tile_comp.x0) as usize).wrapping_mul((tile_comp.y1 - tile_comp.y0) as usize);
+            if tccp.qmfbid == 1u32 {
+                let data = std::slice::from_raw_parts_mut(tile_comp.data, elem_count);
+                for sample in data.iter_mut() {
+                    *sample -= tccp.m_dc_level_shift;
                 }
             } else {
-                i = 0 as OPJ_SIZE_T;
-                while i < l_nb_elem {
-                    *(l_current_ptr as *mut OPJ_FLOAT32) =
-                        (*l_current_ptr - (*l_tccp).m_dc_level_shift) as OPJ_FLOAT32;
-                    l_current_ptr = l_current_ptr.offset(1);
-                    i += 1;
+                let data = tile_comp.data;
+                for i in 0..elem_count {
+                    *((data as *mut OPJ_FLOAT32).add(i)) =
+                        (*data.add(i) - tccp.m_dc_level_shift) as OPJ_FLOAT32;
                 }
             }
-            l_img_comp = l_img_comp.offset(1);
-            l_tccp = l_tccp.offset(1);
-            l_tile_comp = l_tile_comp.offset(1);
-            compno += 1;
         }
         1i32
     }

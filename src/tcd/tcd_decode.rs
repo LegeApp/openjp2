@@ -54,30 +54,32 @@ fn opj_tcd_t2_decode(
 }
 fn opj_tcd_t1_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr) -> OPJ_BOOL {
     unsafe {
-        let mut compno: OPJ_UINT32 = 0;
-        let mut l_tile_comp = p_tcd.tcd_image.tiles.comps;
-        let mut l_tccp = (*p_tcd.tcp).tccps.as_mut_ptr();
         let mut ret = 1i32;
         let mut check_pterm = 0i32;
+        let numcomps = p_tcd.tcd_image.tiles.numcomps as usize;
+        let tile_comps = std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps);
+        let tccps = std::slice::from_raw_parts_mut((*p_tcd.tcp).tccps.as_mut_ptr(), numcomps);
         /* Only enable PTERM check if we decode all layers */
         if (*p_tcd.tcp).num_layers_to_decode == (*p_tcd.tcp).numlayers
-            && (*l_tccp).cblksty & 0x10u32 != 0u32
+            && tccps.first().is_some_and(|tccp| tccp.cblksty & 0x10u32 != 0u32)
         {
             check_pterm = 1i32
         }
-        compno = 0 as OPJ_UINT32;
-        while compno < p_tcd.tcd_image.tiles.numcomps {
-            if !(!p_tcd.used_component.is_null()
-                && *p_tcd.used_component.offset(compno as isize) == 0)
+        for (compno, (tile_comp, tccp)) in tile_comps.iter_mut().zip(tccps.iter_mut()).enumerate() {
+            if !(!p_tcd.used_component.is_null() && *p_tcd.used_component.add(compno) == 0)
             {
-                opj_t1_decode_cblks(p_tcd, &mut ret, l_tile_comp, l_tccp, p_manager, check_pterm);
+                opj_t1_decode_cblks(
+                    p_tcd,
+                    &mut ret,
+                    tile_comp as *mut opj_tcd_tilecomp_t,
+                    tccp as *mut opj_tccp_t,
+                    p_manager,
+                    check_pterm,
+                );
                 if ret == 0 {
                     break;
                 }
             }
-            compno = compno.wrapping_add(1);
-            l_tile_comp = l_tile_comp.offset(1);
-            l_tccp = l_tccp.offset(1)
         }
         ret
     }
