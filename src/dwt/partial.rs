@@ -218,13 +218,13 @@ fn read_final_window_from_sparse_array_i32(
     tr_max: &opj_tcd_resolution_t,
     data_win: &mut [i32],
 ) {
-    let ret = sparse_array_read(
+    let ret = sparse_array_read_i32(
         sa,
         tr_max.win_x0.wrapping_sub(tr_max.x0 as u32),
         tr_max.win_y0.wrapping_sub(tr_max.y0 as u32),
         tr_max.win_x1.wrapping_sub(tr_max.x0 as u32),
         tr_max.win_y1.wrapping_sub(tr_max.y0 as u32),
-        data_win.as_mut_ptr(),
+        data_win,
         1,
         tr_max.win_x1.wrapping_sub(tr_max.win_x0),
         true,
@@ -400,13 +400,13 @@ fn decode_horizontal_partial_band(
                 windows.x.high1 as i32,
             );
         }
-        if !sparse_array_write(
+        if !sparse_array_write_i32(
             sa,
             windows.tr_x0,
             row,
             windows.tr_x1,
             row + 1,
-            scratch[windows.tr_x0 as usize..].as_mut_ptr(),
+            &scratch[windows.tr_x0 as usize..],
             1,
             0,
             true,
@@ -449,13 +449,13 @@ fn decode_vertical_partial_band(
                 windows.y.high1 as i32,
             );
         }
-        if !sparse_array_write(
+        if !sparse_array_write_i32(
             sa,
             col,
             windows.tr_y0,
             col + nb_cols,
             windows.tr_y1,
-            scratch[PARTIAL_COLS_53 * windows.tr_y0 as usize..].as_mut_ptr(),
+            &scratch[PARTIAL_COLS_53 * windows.tr_y0 as usize..],
             1,
             PARTIAL_COLS_53 as u32,
             true,
