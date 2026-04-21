@@ -13,191 +13,207 @@ extern "C" {
     ) -> *mut core::ffi::c_void;
 }
 use super::partial::*;
-use super::int53::*;
 use super::layout::*;
 
+// ============================================================================
+// Safe scalar forward 9-7 DWT kernels
+// ============================================================================
+
+/// Safe version: Scale interleaved low/high coefficients
+/// Replaces pointer arithmetic with slice indexing
+fn encode_step1_combined_safe(
+    buf: &mut [f32],
+    iters_c1: usize,
+    iters_c2: usize,
+    c1: f32,
+    c2: f32,
+) {
+    debug_assert!((iters_c1 as i32 - iters_c2 as i32).abs() <= 1);
+
+    let iters_common = iters_c1.min(iters_c2);
+
+    // Process pairs: buf[2*i] *= c1, buf[2*i+1] *= c2
+    for i in 0..iters_common {
+        buf[2 * i] *= c1;
+        buf[2 * i + 1] *= c2;
+    }
+
+    // Handle odd coefficient if one side has one extra
+    if iters_common < iters_c1 {
+        buf[2 * iters_common] *= c1;
+    } else if iters_common < iters_c2 {
+        buf[2 * iters_common + 1] *= c2;
+    }
+}
+
+/// Safe version: Lifting step update from neighbors
+/// Direct translation of C pointer walk to safe indexing.
+/// C signature: encode_step2(fl, fw, end, m, c)
+/// where fw starts at b+1, and the loop updates fw[-1] based on neighbors.
+fn encode_step2_safe(
+    buf: &mut [f32],
+    fl_start: usize,  // "fl" pointer initial position
+    fw_start: usize,  // "fw" pointer initial position (typically b + 1)
+    end: usize,
+    m: usize,
+    c: f32,
+) {
+    let imax = end.min(m);
+    let mut fl = fl_start;
+    let mut fw = fw_start;
+
+    if imax > 0 {
+        // First update
+        buf[fw - 1] += (buf[fl] + buf[fw]) * c;
+        fw += 2;
+
+        // Main loop
+        for _i in 1..imax {
+            buf[fw - 1] += (buf[fw - 2] + buf[fw]) * c;
+            fw += 2;
+        }
+    }
+
+    // Tail case
+    if m < end {
+        debug_assert!(m + 1 == end);
+        buf[fw - 1] += 2.0 * buf[fw - 2] * c;
+    }
+}
+
+/// Safe version: Full forward 9-7 transform in 1-D
+fn encode_1_real_safe(buf: &mut [f32], dn: usize, sn: usize, cas: usize) {
+    assert!(dn + sn > 1);
+
+    let (a, b) = if cas == 0 { (0, 1) } else { (1, 0) };
+
+    // Four lifting steps with alpha, beta, gamma, delta constants
+    encode_step2_safe(buf, a, b + 1, dn, (dn as i32).min(sn as i32 - b as i32).max(0) as usize, opj_dwt_alpha);
+    encode_step2_safe(buf, b, a + 1, sn, (sn as i32).min(dn as i32 - a as i32).max(0) as usize, opj_dwt_beta);
+    encode_step2_safe(buf, a, b + 1, dn, (dn as i32).min(sn as i32 - b as i32).max(0) as usize, opj_dwt_gamma);
+    encode_step2_safe(buf, b, a + 1, sn, (sn as i32).min(dn as i32 - a as i32).max(0) as usize, opj_dwt_delta);
+
+    // Final scaling step
+    if a == 0 {
+        encode_step1_combined_safe(buf, sn, dn, opj_invK, opj_K);
+    } else {
+        encode_step1_combined_safe(buf, dn, sn, opj_K, opj_invK);
+    }
+}
+
+/// Safe version: Horizontal row encode with deinterleave
+fn encode_and_deinterleave_h_one_row_real_safe(
+    row: &mut [f32],
+    tmp: &mut [f32],
+    width: usize,
+    even: bool,
+) {
+    if width == 1 {
+        return;
+    }
+
+    let sn = (width + if even { 1 } else { 0 }) >> 1;
+    let dn = width - sn;
+    let cas = if even { 0 } else { 1 };
+
+    // Copy row to temp buffer
+    tmp[..width].copy_from_slice(&row[..width]);
+
+    // Forward transform in place
+    encode_1_real_safe(&mut tmp[..width], dn, sn, cas);
+
+    // Deinterleave: low coefficients first, then high
+    deinterleave_h_f32(&tmp[..width], &mut row[..width], dn, sn, cas);
+}
+
+/// Safe float deinterleave: separate interleaved buffer into low/high bands
+/// Input: interleaved buffer [a0, b0, a1, b1, ...] where cas determines which is low/high
+/// Output: [low0, low1, ..., high0, high1, ...]
+fn deinterleave_h_f32(src: &[f32], dst: &mut [f32], dn: usize, sn: usize, cas: usize) {
+    // Copy low-pass coefficients (every 2nd element starting at cas)
+    for i in 0..sn {
+        dst[i] = src[cas + 2 * i];
+    }
+    // Copy high-pass coefficients (every 2nd element starting at 1-cas)
+    for i in 0..dn {
+        dst[sn + i] = src[(1 - cas) + 2 * i];
+    }
+}
+
+// ============================================================================
+// Legacy unsafe wrappers (for C ABI compatibility during transition)
+// ============================================================================
+
+// Legacy wrapper: delegates to safe version
 pub(super) fn opj_dwt_encode_step1_combined(
-    mut fw: *mut OPJ_FLOAT32,
-    mut iters_c1: OPJ_UINT32,
-    mut iters_c2: OPJ_UINT32,
+    fw: *mut OPJ_FLOAT32,
+    iters_c1: OPJ_UINT32,
+    iters_c2: OPJ_UINT32,
     c1: OPJ_FLOAT32,
     c2: OPJ_FLOAT32,
 ) {
     unsafe {
-        let mut i = 0 as OPJ_UINT32;
-        let iters_common = opj_uint_min(iters_c1, iters_c2);
-
-        assert!(fw as OPJ_SIZE_T & 0xfusize == 0usize);
-        assert!(opj_int_abs(iters_c1 as OPJ_INT32 - iters_c2 as OPJ_INT32) <= 1i32);
-        while i.wrapping_add(3u32) < iters_common {
-            let fresh13 = &mut (*fw.offset(0));
-            *fresh13 *= c1;
-            let fresh14 = &mut (*fw.offset(1));
-            *fresh14 *= c2;
-            let fresh15 = &mut (*fw.offset(2));
-            *fresh15 *= c1;
-            let fresh16 = &mut (*fw.offset(3));
-            *fresh16 *= c2;
-            let fresh17 = &mut (*fw.offset(4));
-            *fresh17 *= c1;
-            let fresh18 = &mut (*fw.offset(5));
-            *fresh18 *= c2;
-            let fresh19 = &mut (*fw.offset(6));
-            *fresh19 *= c1;
-            let fresh20 = &mut (*fw.offset(7));
-            *fresh20 *= c2;
-            fw = fw.offset(8);
-            i = (i as core::ffi::c_uint).wrapping_add(4u32) as OPJ_UINT32
-        }
-        while i < iters_common {
-            let fresh21 = &mut (*fw.offset(0));
-            *fresh21 *= c1;
-            let fresh22 = &mut (*fw.offset(1));
-            *fresh22 *= c2;
-            fw = fw.offset(2);
-            i += 1;
-        }
-        if i < iters_c1 {
-            let fresh23 = &mut (*fw.offset(0));
-            *fresh23 *= c1
-        } else if i < iters_c2 {
-            let fresh24 = &mut (*fw.offset(1));
-            *fresh24 *= c2
-        };
+        let len = ((iters_c1.max(iters_c2) * 2) as usize).max(1);
+        let buf = std::slice::from_raw_parts_mut(fw, len);
+        encode_step1_combined_safe(buf, iters_c1 as usize, iters_c2 as usize, c1, c2);
     }
 }
+
+// Legacy wrapper: delegates to safe version
 pub(super) fn opj_dwt_encode_step2(
-    mut fl: *mut OPJ_FLOAT32,
-    mut fw: *mut OPJ_FLOAT32,
-    mut end: OPJ_UINT32,
-    mut m: OPJ_UINT32,
-    mut c: OPJ_FLOAT32,
+    fl: *mut OPJ_FLOAT32,
+    fw: *mut OPJ_FLOAT32,
+    end: OPJ_UINT32,
+    m: OPJ_UINT32,
+    c: OPJ_FLOAT32,
 ) {
     unsafe {
-        let mut i: OPJ_UINT32 = 0;
-        let mut imax = opj_uint_min(end, m);
-        if imax > 0u32 {
-            let fresh25 = &mut (*fw.offset(-(1i32) as isize));
-            *fresh25 += (*fl.offset(0) + *fw.offset(0)) * c;
-            fw = fw.offset(2);
-            i = 1 as OPJ_UINT32;
-            while i.wrapping_add(3u32) < imax {
-                let fresh26 = &mut (*fw.offset(-(1i32) as isize));
-                *fresh26 += (*fw.offset(-(2i32) as isize) + *fw.offset(0)) * c;
-                let fresh27 = &mut (*fw.offset(1));
-                *fresh27 += (*fw.offset(0) + *fw.offset(2)) * c;
-                let fresh28 = &mut (*fw.offset(3));
-                *fresh28 += (*fw.offset(2) + *fw.offset(4)) * c;
-                let fresh29 = &mut (*fw.offset(5));
-                *fresh29 += (*fw.offset(4) + *fw.offset(6)) * c;
-                fw = fw.offset(8);
-                i = (i as core::ffi::c_uint).wrapping_add(4u32) as OPJ_UINT32 as OPJ_UINT32
-            }
-            while i < imax {
-                let fresh30 = &mut (*fw.offset(-(1i32) as isize));
-                *fresh30 += (*fw.offset(-(2i32) as isize) + *fw.offset(0)) * c;
-                fw = fw.offset(2);
-                i += 1;
-            }
-        }
-        if m < end {
-            assert!(m.wrapping_add(1u32) == end);
-            let fresh31 = &mut (*fw.offset(-(1i32) as isize));
-            *fresh31 += 2 as core::ffi::c_float * *fw.offset(-(2i32) as isize) * c
-        };
+        // fl and fw point into the same interleaved buffer
+        // We need to find the base and calculate relative indices
+        let base = fl.min(fw);
+
+        // Calculate offsets from base (in elements, not bytes)
+        let fl_idx = fl.offset_from(base) as usize;
+        let fw_idx = fw.offset_from(base) as usize;
+
+        // Buffer length: fw can advance by 2*(m or end), need room for that plus tail case
+        let max_offset = fw_idx + 2 * end.max(m) as usize + 2;
+        let buf = std::slice::from_raw_parts_mut(base, max_offset);
+
+        encode_step2_safe(buf, fl_idx, fw_idx, end as usize, m as usize, c);
     }
 }
 /* *
 Forward 9-7 wavelet transform in 1-D
+Legacy wrapper: delegates to safe version
 */
 pub(super) fn opj_dwt_encode_1_real(
-    mut aIn: *mut core::ffi::c_void,
-    mut dn: OPJ_INT32,
-    mut sn: OPJ_INT32,
-    mut cas: OPJ_INT32,
+    aIn: *mut core::ffi::c_void,
+    dn: OPJ_INT32,
+    sn: OPJ_INT32,
+    cas: OPJ_INT32,
 ) {
     unsafe {
-        let mut w = aIn as *mut OPJ_FLOAT32;
-        let mut a: OPJ_INT32 = 0;
-        let mut b: OPJ_INT32 = 0;
-        assert!(dn + sn > 1i32);
-        if cas == 0i32 {
-            a = 0i32;
-            b = 1i32
-        } else {
-            a = 1i32;
-            b = 0i32
-        }
-        opj_dwt_encode_step2(
-            w.offset(a as isize),
-            w.offset(b as isize).offset(1),
-            dn as OPJ_UINT32,
-            opj_int_min(dn, sn - b) as OPJ_UINT32,
-            opj_dwt_alpha,
-        );
-        opj_dwt_encode_step2(
-            w.offset(b as isize),
-            w.offset(a as isize).offset(1),
-            sn as OPJ_UINT32,
-            opj_int_min(sn, dn - a) as OPJ_UINT32,
-            opj_dwt_beta,
-        );
-        opj_dwt_encode_step2(
-            w.offset(a as isize),
-            w.offset(b as isize).offset(1),
-            dn as OPJ_UINT32,
-            opj_int_min(dn, sn - b) as OPJ_UINT32,
-            opj_dwt_gamma,
-        );
-        opj_dwt_encode_step2(
-            w.offset(b as isize),
-            w.offset(a as isize).offset(1),
-            sn as OPJ_UINT32,
-            opj_int_min(sn, dn - a) as OPJ_UINT32,
-            opj_dwt_delta,
-        );
-        if a == 0i32 {
-            opj_dwt_encode_step1_combined(w, sn as OPJ_UINT32, dn as OPJ_UINT32, opj_invK, opj_K);
-        } else {
-            opj_dwt_encode_step1_combined(w, dn as OPJ_UINT32, sn as OPJ_UINT32, opj_K, opj_invK);
-        };
+        let len = (dn + sn) as usize;
+        let buf = std::slice::from_raw_parts_mut(aIn as *mut f32, len);
+        encode_1_real_safe(buf, dn as usize, sn as usize, cas as usize);
     }
 }
-/* *
-Explicit calculation of the Quantization Stepsizes
-*/
 
+/* *
+Horizontal row encode with deinterleave
+Legacy wrapper: delegates to safe version
+*/
 pub(super) unsafe extern "C" fn opj_dwt_encode_and_deinterleave_h_one_row_real(
-    mut rowIn: *mut core::ffi::c_void,
-    mut tmpIn: *mut core::ffi::c_void,
-    mut width: OPJ_UINT32,
-    mut even: OPJ_BOOL,
+    rowIn: *mut core::ffi::c_void,
+    tmpIn: *mut core::ffi::c_void,
+    width: OPJ_UINT32,
+    even: OPJ_BOOL,
 ) {
-    let mut row = rowIn as *mut OPJ_FLOAT32;
-    let mut tmp = tmpIn as *mut OPJ_FLOAT32;
-    let sn = (width.wrapping_add(if even != 0 { 1 } else { 0 }) >> 1i32) as OPJ_INT32;
-    let dn = width.wrapping_sub(sn as OPJ_UINT32) as OPJ_INT32;
-    if width == 1u32 {
-        return;
-    }
-    memcpy(
-        tmp as *mut core::ffi::c_void,
-        row as *const core::ffi::c_void,
-        (width as usize).wrapping_mul(core::mem::size_of::<OPJ_FLOAT32>()),
-    );
-    opj_dwt_encode_1_real(
-        tmp as *mut core::ffi::c_void,
-        dn,
-        sn,
-        if even != 0 { 0i32 } else { 1i32 },
-    );
-    opj_dwt_deinterleave_h(
-        tmp as *mut OPJ_INT32,
-        row as *mut OPJ_INT32,
-        dn,
-        sn,
-        if even != 0 { 0i32 } else { 1i32 },
-    );
+    let width = width as usize;
+    let row = std::slice::from_raw_parts_mut(rowIn as *mut f32, width);
+    let tmp = std::slice::from_raw_parts_mut(tmpIn as *mut f32, width);
+    encode_and_deinterleave_h_one_row_real_safe(row, tmp, width, even != 0);
 }
 
 /* * Fetch up to cols <= NB_ELTS_V8 for each line, and put them in tmpOut */
