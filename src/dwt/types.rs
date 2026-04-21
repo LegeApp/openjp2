@@ -340,23 +340,6 @@ impl<'a> V8DwtBufMut<'a> {
     }
 }
 
-/// Data variant for tile component (i32 or f32, or absent when stored separately)
-pub enum DwtCompData<'a> {
-    I32(&'a mut [i32]),
-    F32(&'a mut [f32]),
-    Empty,
-}
-
-impl<'a> DwtCompData<'a> {
-    pub fn as_mut_ptr(&mut self) -> *mut i32 {
-        match self {
-            DwtCompData::I32(s) => s.as_mut_ptr(),
-            DwtCompData::F32(s) => s.as_mut_ptr() as *mut i32,
-            DwtCompData::Empty => std::ptr::null_mut(),
-        }
-    }
-}
-
 /// View over a tile component for DWT operations
 pub struct DwtTileCompView<'a> {
     pub x0: u32,
@@ -370,7 +353,6 @@ pub struct DwtTileCompView<'a> {
     pub win_y1: u32,
     pub num_resolutions: u32,
     pub resolutions: &'a [opj_tcd_resolution_t],
-    pub data: DwtCompData<'a>,
 }
 
 impl<'a> DwtTileCompView<'a> {
@@ -455,7 +437,6 @@ pub(crate) unsafe fn make_dwt_encode_i32_view<'a>(
             win_y1: (*tilec).win_y1,
             num_resolutions: (*tilec).numresolutions,
             resolutions: std::slice::from_raw_parts((*tilec).resolutions, numres),
-            data: DwtCompData::Empty,
         },
         data: std::slice::from_raw_parts_mut((*tilec).data as *mut i32, data_len),
     }
@@ -479,7 +460,6 @@ pub(crate) unsafe fn make_dwt_encode_f32_view<'a>(
             win_y1: (*tilec).win_y1,
             num_resolutions: (*tilec).numresolutions,
             resolutions: std::slice::from_raw_parts((*tilec).resolutions, numres),
-            data: DwtCompData::Empty,
         },
         data: std::slice::from_raw_parts_mut((*tilec).data as *mut f32, data_len),
     }
@@ -504,7 +484,6 @@ pub(crate) unsafe fn make_dwt_decode_i32_view<'a>(
             win_y1: (*tilec).win_y1,
             num_resolutions: numres,
             resolutions: std::slice::from_raw_parts((*tilec).resolutions, numres as usize),
-            data: DwtCompData::Empty,
         },
         data: std::slice::from_raw_parts_mut((*tilec).data as *mut i32, w * h),
         data_win: (*tilec).data_win,
@@ -527,7 +506,6 @@ pub(crate) unsafe fn make_dwt_decode_f32_view<'a>(
         win_y1: (*tilec).win_y1,
         num_resolutions: numres,
         resolutions: std::slice::from_raw_parts((*tilec).resolutions, numres as usize),
-        data: DwtCompData::Empty,
     };
     let max_res = tile.max_resolution();
     let data_len = ((max_res.x1 - max_res.x0) as usize) * ((max_res.y1 - max_res.y0) as usize);
