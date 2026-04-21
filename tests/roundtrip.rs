@@ -414,6 +414,63 @@ fn encode_decode_roundtrip() {
     }
 }
 
+/// Lossy (9-7 irreversible) roundtrip to verify safe 9-7 float DWT code path
+#[test]
+fn encode_decode_roundtrip_lossy_97() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/test2.jp2");
+    assert!(
+        fixture.is_file(),
+        "Missing {} — add tests/test2.jp2 (see tests/README.md).",
+        fixture.display()
+    );
+
+    let (mut image_for_encode, _) = decode_jp2_path(&fixture);
+
+    let outfile = NamedTempFile::new().unwrap();
+    let out_path = outfile.path();
+
+    let mut enc_stream = Stream::new_file(out_path, ROUNDTRIP_STREAM_CAP, false).unwrap();
+    let mut codec = Codec::new_encoder(CODEC_FORMAT::OPJ_CODEC_JP2).unwrap();
+    codec.set_info_handler(Some(log_info), std::ptr::null_mut());
+    codec.set_warning_handler(Some(log_warn), std::ptr::null_mut());
+    codec.set_error_handler(Some(log_error), std::ptr::null_mut());
+    let mut enc_params = opj_cparameters_t::default();
+    unsafe { opj_set_default_encoder_parameters(&mut enc_params) };
+    enc_params.tcp_numlayers = 1;
+    enc_params.tcp_rates[0] = 5.0; // Lossy compression
+    enc_params.irreversible = 1; // Force 9-7 float transform
+    enc_params.cp_disto_alloc = 1;
+
+    assert_ne!(
+        codec.setup_encoder(&mut enc_params, &mut image_for_encode),
+        0,
+        "setup_encoder failed (lossy 9-7)"
+    );
+    assert_ne!(
+        codec.start_compress(&mut image_for_encode, &mut enc_stream),
+        0,
+        "start_compress failed (lossy 9-7)"
+    );
+    assert_ne!(codec.encode(&mut enc_stream), 0, "encode failed (lossy 9-7)");
+    assert_ne!(codec.end_compress(&mut enc_stream), 0, "end_compress failed (lossy 9-7)");
+    enc_stream.flush().unwrap();
+
+    drop(enc_stream);
+
+    // Decode the lossy output and a fresh copy of the fixture for comparison
+    let (image_decoded, _) = decode_jp2_path(out_path);
+    let (image_fixture_again, _) = decode_jp2_path(&fixture);
+
+    // Verify dimensions and component counts match (lossy, so no pixel-exact comparison)
+    let da = image_fixture_again.as_ref();
+    let db = image_decoded.as_ref();
+    assert_eq!(da.x1 - da.x0, db.x1 - db.x0, "width mismatch");
+    assert_eq!(da.y1 - da.y0, db.y1 - db.y0, "height mismatch");
+    assert_eq!(da.numcomps, db.numcomps, "numcomps mismatch");
+
+    eprintln!("[roundtrip-lossy-97] Successfully encoded with 9-7 irreversible transform and decoded");
+}
+
 /// Encode `lear.png` (crate root, or `OPENJP2_LEAR_PNG`) to JP2, decode, write timestamped JP2 + PNG under `roundtrip-visual/`.
 #[test]
 fn lear_png_encode_decode_visual_roundtrip() {

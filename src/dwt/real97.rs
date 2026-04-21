@@ -85,6 +85,8 @@ fn encode_step2_safe(
 fn encode_1_real_safe(buf: &mut [f32], dn: usize, sn: usize, cas: usize) {
     assert!(dn + sn > 1);
 
+
+
     let (a, b) = if cas == 0 { (0, 1) } else { (1, 0) };
 
     // Four lifting steps with alpha, beta, gamma, delta constants
