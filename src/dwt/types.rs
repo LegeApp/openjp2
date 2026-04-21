@@ -566,7 +566,7 @@ pub(crate) unsafe fn make_dwt_decode_i32_view<'a>(
     }
 }
 
-/// Constructor for 9-7 real DWT decode view (transitional: wraps raw pointer)
+/// Constructor for 9-7 real DWT decode view
 pub(crate) unsafe fn make_dwt_decode_f32_view<'a>(
     tilec: *mut opj_tcd_tilecomp_t,
     numres: u32,
@@ -590,31 +590,5 @@ pub(crate) unsafe fn make_dwt_decode_f32_view<'a>(
         tile,
         data: std::slice::from_raw_parts_mut((*tilec).data as *mut f32, data_len),
         data_win: (*tilec).data_win,
-    }
-}
-
-pub(super) fn opj_dwt_max_resolution(
-    mut r: *mut opj_tcd_resolution_t,
-    mut i: OPJ_UINT32,
-) -> OPJ_UINT32 {
-    unsafe {
-        let mut mr = 0 as OPJ_UINT32;
-        let mut w: OPJ_UINT32 = 0;
-        loop {
-            i = i.wrapping_sub(1);
-            if i == 0 {
-                break;
-            }
-            r = r.offset(1);
-            w = ((*r).x1 - (*r).x0) as OPJ_UINT32;
-            if mr < w {
-                mr = w
-            }
-            w = ((*r).y1 - (*r).y0) as OPJ_UINT32;
-            if mr < w {
-                mr = w
-            }
-        }
-        mr
     }
 }

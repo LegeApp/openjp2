@@ -20,7 +20,7 @@ pub(super) fn dwt_encode_procedure(
         let l_count = dwt_max_resolution_slice(resolutions) as usize;
         /* overflow check */
         if l_count
-            > (usize::MAX).wrapping_div(NB_ELTS_V8 as usize * core::mem::size_of::<OPJ_INT32>())
+            > (usize::MAX).wrapping_div(NB_ELTS_V8 as usize * core::mem::size_of::<i32>())
         {
             /* FIXME event manager error callback */
             return false;
@@ -30,7 +30,7 @@ pub(super) fn dwt_encode_procedure(
             DwtTransform::Integer53 => {
                 let mut tile = tile_i32_view(tilec, tile.num_resolutions, w * h);
                 let tiledp = tile.data.as_mut_ptr();
-                let _bj_buf = AlignedVec::<OPJ_INT32>::new(l_elems, 32);
+                let _bj_buf = AlignedVec::<i32>::new(l_elems, 32);
                 let bj = _bj_buf
                     .as_ref()
                     .map_or(std::ptr::null_mut(), |b| b.as_mut_ptr());
@@ -187,11 +187,11 @@ pub(super) fn dwt_decode_tile(mut tile: DwtDecodeI32View<'_>, numres: u32) -> bo
         return true;
     }
     let h_count = dwt_max_resolution_slice(resolutions) as usize;
-    if h_count > (usize::MAX / PARALLEL_COLS_53 / core::mem::size_of::<OPJ_INT32>()) {
+    if h_count > (usize::MAX / PARALLEL_COLS_53 / core::mem::size_of::<i32>()) {
         return false;
     }
     let h_elems = h_count * PARALLEL_COLS_53;
-    let mut _h_buf = match AlignedVec::<OPJ_INT32>::new(h_elems, 32) {
+    let mut _h_buf = match AlignedVec::<i32>::new(h_elems, 32) {
         Some(b) => b,
         None => return false,
     };

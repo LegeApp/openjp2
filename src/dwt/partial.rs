@@ -489,11 +489,11 @@ pub(super) fn dwt_decode_partial_tile(tile: DwtDecodeI32View<'_>, numres: u32) -
         return true;
     }
     let h_count = dwt_max_resolution_slice(resolutions) as usize;
-    if h_count > (usize::MAX / PARTIAL_COLS_53 / core::mem::size_of::<OPJ_INT32>()) {
+    if h_count > (usize::MAX / PARTIAL_COLS_53 / core::mem::size_of::<i32>()) {
         return false;
     }
     let h_elems = h_count * PARTIAL_COLS_53;
-    let mut _h_buf = match AlignedVec::<OPJ_INT32>::new(h_elems, 32) {
+    let mut _h_buf = match AlignedVec::<i32>::new(h_elems, 32) {
         Some(b) => b,
         None => return false,
     };
