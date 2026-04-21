@@ -99,7 +99,7 @@ fn opj_tcd_dwt_decode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
                         #[cfg(feature = "profiler")]
                         let _span = Span::new(Section::Dwt);
                         let tile_view = make_dwt_decode_i32_view(
-                            l_tile_comp,
+                            &mut *l_tile_comp,
                             (*l_img_comp).resno_decoded.wrapping_add(1u32),
                         );
                         dwt_result = dwt_decode(
@@ -117,7 +117,7 @@ fn opj_tcd_dwt_decode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
                         #[cfg(feature = "profiler")]
                         let _span = Span::new(Section::Dwt);
                         let tile_view = make_dwt_decode_f32_view(
-                            l_tile_comp,
+                            &mut *l_tile_comp,
                             (*l_img_comp).resno_decoded.wrapping_add(1u32),
                         );
                         dwt_result = dwt_decode_real(
