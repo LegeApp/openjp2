@@ -4,14 +4,7 @@ use crate::numeric::sparse_array::*;
 use crate::malloc::*;
 use super::types::*;
 
-extern "C" {
-    fn floor(_: core::ffi::c_double) -> core::ffi::c_double;
-    fn memcpy(
-        _: *mut core::ffi::c_void,
-        _: *const core::ffi::c_void,
-        _: usize,
-    ) -> *mut core::ffi::c_void;
-}
+
 use super::partial::*;
 use super::layout::*;
 
@@ -143,6 +136,83 @@ fn deinterleave_h_f32(src: &[f32], dst: &mut [f32], dn: usize, sn: usize, cas: u
 }
 
 // ============================================================================
+// Safe v8 packed encode kernels (NB_ELTS_V8-wide SIMD-style operations)
+// ============================================================================
+
+/// Safe v8 step1: Scale every element in packed groups of NB_ELTS_V8
+/// buf layout: groups of NB_ELTS_V8 f32s at stride 2*NB_ELTS_V8
+/// Scales buf[offset + i*2*NB + c] *= cst for i in 0..end, c in 0..NB
+fn v8_encode_step1_safe(buf: &mut [f32], offset: usize, end: usize, cst: f32) {
+    let nb = NB_ELTS_V8 as usize;
+    for i in 0..end {
+        let base = offset + i * 2 * nb;
+        for c in 0..nb {
+            buf[base + c] *= cst;
+        }
+    }
+}
+
+/// Safe v8 step2: Lifting update in packed groups of NB_ELTS_V8
+/// Updates buf[fw - NB + c] += (buf[fl + c] + buf[fw + c]) * cst
+/// then advances fw by 2*NB, fl tracks previous fw position.
+fn v8_encode_step2_safe(
+    buf: &mut [f32],
+    fl_offset: usize,
+    fw_offset: usize,
+    end: usize,
+    m: usize,
+    cst: f32,
+) {
+    let nb = NB_ELTS_V8 as usize;
+    let imax = end.min(m);
+    let mut fw = fw_offset;
+    let fl = fl_offset;
+
+    if imax > 0 {
+        // First iteration: uses fl (may differ from fw - 2*nb)
+        for c in 0..nb {
+            buf[fw - nb + c] += (buf[fl + c] + buf[fw + c]) * cst;
+        }
+        fw += 2 * nb;
+
+        // Main loop: fl is implicitly fw - 2*nb
+        for _i in 1..imax {
+            for c in 0..nb {
+                buf[fw - nb + c] += (buf[fw - 2 * nb + c] + buf[fw + c]) * cst;
+            }
+            fw += 2 * nb;
+        }
+    }
+
+    // Tail case: mirror boundary
+    if m < end {
+        debug_assert!(m + 1 == end);
+        for c in 0..nb {
+            buf[fw - nb + c] += 2.0 * buf[fw - 2 * nb + c] * cst;
+        }
+    }
+}
+
+/// Safe v8 packed forward 9-7 transform in 1-D
+/// Operates on a packed buffer of height * NB_ELTS_V8 floats.
+/// Layout: element[i] occupies buf[i*NB_ELTS_V8 .. (i+1)*NB_ELTS_V8]
+/// with even/odd interleaving at stride 2*NB_ELTS_V8.
+fn v8_encode_1_real_safe(buf: &mut [f32], dn: usize, sn: usize, even: bool) {
+    let nb = NB_ELTS_V8 as usize;
+    let (a, b) = if even { (0, 1) } else { (1, 0) };
+
+    // Four lifting steps with alpha, beta, gamma, delta
+    v8_encode_step2_safe(buf, a * nb, (b + 1) * nb, dn, (dn as i32).min(sn as i32 - b as i32).max(0) as usize, opj_dwt_alpha);
+    v8_encode_step2_safe(buf, b * nb, (a + 1) * nb, sn, (sn as i32).min(dn as i32 - a as i32).max(0) as usize, opj_dwt_beta);
+    v8_encode_step2_safe(buf, a * nb, (b + 1) * nb, dn, (dn as i32).min(sn as i32 - b as i32).max(0) as usize, opj_dwt_gamma);
+    v8_encode_step2_safe(buf, b * nb, (a + 1) * nb, sn, (sn as i32).min(dn as i32 - a as i32).max(0) as usize, opj_dwt_delta);
+
+    // Final scaling
+    v8_encode_step1_safe(buf, b * nb, dn, opj_K);
+    v8_encode_step1_safe(buf, a * nb, sn, opj_invK);
+}
+
+// ============================================================================
 // Legacy unsafe wrappers (for C ABI compatibility during transition)
 // ============================================================================
 
@@ -206,7 +276,7 @@ pub(super) fn opj_dwt_encode_1_real(
 Horizontal row encode with deinterleave
 Legacy wrapper: delegates to safe version
 */
-pub(super) unsafe extern "C" fn opj_dwt_encode_and_deinterleave_h_one_row_real(
+pub(super) unsafe fn opj_dwt_encode_and_deinterleave_h_one_row_real(
     rowIn: *mut core::ffi::c_void,
     tmpIn: *mut core::ffi::c_void,
     width: OPJ_UINT32,
@@ -221,158 +291,74 @@ pub(super) unsafe extern "C" fn opj_dwt_encode_and_deinterleave_h_one_row_real(
 /* * Fetch up to cols <= NB_ELTS_V8 for each line, and put them in tmpOut */
 /* that has a NB_ELTS_V8 interleave factor. */
 
-pub(super) fn opj_v8dwt_encode_step1(mut fw: *mut OPJ_FLOAT32, mut end: OPJ_UINT32, cst: OPJ_FLOAT32) {
+// Legacy wrapper: delegates to safe v8 step1
+pub(super) fn opj_v8dwt_encode_step1(fw: *mut OPJ_FLOAT32, end: OPJ_UINT32, cst: OPJ_FLOAT32) {
     unsafe {
-        let mut i: OPJ_UINT32 = 0;
-        let mut c: OPJ_UINT32 = 0;
-        i = 0 as OPJ_UINT32;
-        while i < end {
-            c = 0 as OPJ_UINT32;
-            while c < NB_ELTS_V8 {
-                let fresh46 = &mut (*fw.offset((i * 2 * NB_ELTS_V8 + c) as isize));
-                *fresh46 *= cst;
-                c += 1
-            }
-            i += 1
-        }
+        let nb = NB_ELTS_V8 as usize;
+        let len = end as usize * 2 * nb;
+        let buf = std::slice::from_raw_parts_mut(fw, len.max(1));
+        v8_encode_step1_safe(buf, 0, end as usize, cst);
     }
 }
 
+// Legacy wrapper: delegates to safe v8 step2
 pub(super) fn opj_v8dwt_encode_step2(
-    mut fl: *mut OPJ_FLOAT32,
-    mut fw: *mut OPJ_FLOAT32,
-    mut end: OPJ_UINT32,
-    mut m: OPJ_UINT32,
-    mut cst: OPJ_FLOAT32,
+    fl: *mut OPJ_FLOAT32,
+    fw: *mut OPJ_FLOAT32,
+    end: OPJ_UINT32,
+    m: OPJ_UINT32,
+    cst: OPJ_FLOAT32,
 ) {
     unsafe {
-        let mut i: OPJ_UINT32 = 0;
-        let mut imax = opj_uint_min(end, m);
-        let mut c: OPJ_INT32 = 0;
-        if imax > 0u32 {
-            c = 0;
-            while c < NB_ELTS_V8 as i32 {
-                let fresh47 = &mut (*fw.offset((-(NB_ELTS_V8 as i32) + c) as isize));
-                *fresh47 += (*fl.offset((0 * NB_ELTS_V8 as i32 + c) as isize)
-                    + *fw.offset((0 * NB_ELTS_V8 as i32 + c) as isize))
-                    * cst;
-                c += 1
-            }
-            fw = fw.offset((2 * NB_ELTS_V8 as i32) as isize);
-            i = 1 as OPJ_UINT32;
-            while i < imax {
-                c = 0;
-                while c < NB_ELTS_V8 as i32 {
-                    let fresh48 = &mut (*fw.offset((-(NB_ELTS_V8 as i32) + c) as isize));
-                    *fresh48 += (*fw.offset((-2 * NB_ELTS_V8 as i32 + c) as isize)
-                        + *fw.offset((0 * NB_ELTS_V8 as i32 + c) as isize))
-                        * cst;
-                    c += 1
-                }
-                fw = fw.offset((2 * NB_ELTS_V8 as i32) as isize);
-                i += 1;
-            }
-        }
-        if m < end {
-            assert!(m.wrapping_add(1u32) == end);
-            c = 0;
-            while c < NB_ELTS_V8 as i32 {
-                let fresh49 = &mut (*fw.offset((-(NB_ELTS_V8 as i32) + c) as isize));
-                *fresh49 += 2 as core::ffi::c_float
-                    * *fw.offset((-2 * NB_ELTS_V8 as i32 + c) as isize)
-                    * cst;
-                c += 1
-            }
-        };
+        let nb = NB_ELTS_V8 as usize;
+        // fl and fw point into the same packed buffer
+        let base = fl.min(fw.sub(nb));
+        let fl_idx = fl.offset_from(base) as usize;
+        let fw_idx = fw.offset_from(base) as usize;
+        // Buffer needs room for fw advancing by 2*nb*end, plus one group ahead
+        let max_offset = fw_idx + 2 * nb * end.max(m) as usize + nb;
+        let buf = std::slice::from_raw_parts_mut(base, max_offset);
+        v8_encode_step2_safe(buf, fl_idx, fw_idx, end as usize, m as usize, cst);
     }
 }
 
 /* Forward 9-7 transform, for the vertical pass, processing cols columns */
 /* where cols <= NB_ELTS_V8 */
-pub(super) unsafe extern "C" fn opj_dwt_encode_and_deinterleave_v_real(
-    mut arrayIn: *mut core::ffi::c_void,
-    mut tmpIn: *mut core::ffi::c_void,
-    mut height: OPJ_UINT32,
-    mut even: OPJ_BOOL,
-    mut stride_width: OPJ_UINT32,
-    mut cols: OPJ_UINT32,
+pub(super) unsafe fn opj_dwt_encode_and_deinterleave_v_real(
+    arrayIn: *mut core::ffi::c_void,
+    tmpIn: *mut core::ffi::c_void,
+    height: OPJ_UINT32,
+    even: OPJ_BOOL,
+    stride_width: OPJ_UINT32,
+    cols: OPJ_UINT32,
 ) {
-    let mut array = arrayIn as *mut OPJ_FLOAT32;
-    let mut tmp = tmpIn as *mut OPJ_FLOAT32;
-    let sn = (height.wrapping_add(if even != 0 { 1 } else { 0 }) >> 1i32) as OPJ_INT32;
-    let dn = height.wrapping_sub(sn as OPJ_UINT32) as OPJ_INT32;
-    let mut a: OPJ_INT32 = 0;
-    let mut b: OPJ_INT32 = 0;
-    if height == 1u32 {
+    let array = arrayIn as *mut OPJ_FLOAT32;
+    let sn = (height.wrapping_add(if even != 0 { 1 } else { 0 }) >> 1) as i32;
+    let dn = height.wrapping_sub(sn as OPJ_UINT32) as i32;
+    if height == 1 {
         return;
     }
+
+    // Phase 1: gather cols columns from tile rows into packed tmp buffer
     opj_dwt_fetch_cols_vertical_pass(arrayIn, tmpIn, height, stride_width, cols);
-    if even != 0 {
-        a = 0i32;
-        b = 1i32
-    } else {
-        a = 1i32;
-        b = 0i32
-    }
-    opj_v8dwt_encode_step2(
-        tmp.offset((a * NB_ELTS_V8 as i32) as isize),
-        tmp.offset(((b + 1i32) * NB_ELTS_V8 as i32) as isize),
-        dn as OPJ_UINT32,
-        opj_int_min(dn, sn - b) as OPJ_UINT32,
-        opj_dwt_alpha,
+
+    // Phase 2: run safe 1-D forward transform on the packed buffer
+    // tmp layout: height groups of NB_ELTS_V8 f32s, interleaved even/odd at stride 2*NB
+    let nb = NB_ELTS_V8 as usize;
+    let tmp_slice = std::slice::from_raw_parts_mut(tmpIn as *mut f32, height as usize * nb);
+    v8_encode_1_real_safe(tmp_slice, dn as usize, sn as usize, even != 0);
+
+    // Phase 3: scatter packed result back into tile column layout
+    let cas = if even != 0 { 0i32 } else { 1i32 };
+    opj_dwt_deinterleave_v_cols(
+        tmpIn as *mut OPJ_INT32,
+        array as *mut OPJ_INT32,
+        dn,
+        sn,
+        stride_width,
+        cas,
+        cols,
     );
-    opj_v8dwt_encode_step2(
-        tmp.offset((b * NB_ELTS_V8 as i32) as isize),
-        tmp.offset(((a + 1i32) * NB_ELTS_V8 as i32) as isize),
-        sn as OPJ_UINT32,
-        opj_int_min(sn, dn - a) as OPJ_UINT32,
-        opj_dwt_beta,
-    );
-    opj_v8dwt_encode_step2(
-        tmp.offset((a * NB_ELTS_V8 as i32) as isize),
-        tmp.offset(((b + 1i32) * NB_ELTS_V8 as i32) as isize),
-        dn as OPJ_UINT32,
-        opj_int_min(dn, sn - b) as OPJ_UINT32,
-        opj_dwt_gamma,
-    );
-    opj_v8dwt_encode_step2(
-        tmp.offset((b * NB_ELTS_V8 as i32) as isize),
-        tmp.offset(((a + 1i32) * NB_ELTS_V8 as i32) as isize),
-        sn as OPJ_UINT32,
-        opj_int_min(sn, dn - a) as OPJ_UINT32,
-        opj_dwt_delta,
-    );
-    opj_v8dwt_encode_step1(
-        tmp.offset((b * NB_ELTS_V8 as i32) as isize),
-        dn as OPJ_UINT32,
-        opj_K,
-    );
-    opj_v8dwt_encode_step1(
-        tmp.offset((a * NB_ELTS_V8 as i32) as isize),
-        sn as OPJ_UINT32,
-        opj_invK,
-    );
-    if cols == NB_ELTS_V8 {
-        opj_dwt_deinterleave_v_cols(
-            tmp as *mut OPJ_INT32,
-            array as *mut OPJ_INT32,
-            dn,
-            sn,
-            stride_width,
-            if even != 0 { 0i32 } else { 1i32 },
-            NB_ELTS_V8,
-        );
-    } else {
-        opj_dwt_deinterleave_v_cols(
-            tmp as *mut OPJ_INT32,
-            array as *mut OPJ_INT32,
-            dn,
-            sn,
-            stride_width,
-            if even != 0 { 0i32 } else { 1i32 },
-            cols,
-        );
-    };
 }
 
 /* <summary>                            */
@@ -529,12 +515,10 @@ pub(super) fn opj_v8dwt_interleave_v(
         let mut i: OPJ_UINT32 = 0;
         i = (*dwt).win_l_x0;
         while i < (*dwt).win_l_x1 {
-            memcpy(
-                &mut *bi.offset(i.wrapping_mul(2u32) as isize) as *mut opj_v8_t
-                    as *mut core::ffi::c_void,
-                &mut *a.add((i as usize).wrapping_mul(width as OPJ_SIZE_T)) as *mut OPJ_FLOAT32
-                    as *const core::ffi::c_void,
-                (nb_elts_read as OPJ_SIZE_T).wrapping_mul(core::mem::size_of::<OPJ_FLOAT32>()),
+            core::ptr::copy_nonoverlapping(
+                a.add((i as usize).wrapping_mul(width as usize)),
+                (*bi.offset(i.wrapping_mul(2u32) as isize)).f.as_mut_ptr(),
+                nb_elts_read as usize,
             );
             i += 1;
         }
@@ -542,12 +526,10 @@ pub(super) fn opj_v8dwt_interleave_v(
         bi = (*dwt).wavelet.offset(1).offset(-((*dwt).cas as isize));
         i = (*dwt).win_h_x0;
         while i < (*dwt).win_h_x1 {
-            memcpy(
-                &mut *bi.offset(i.wrapping_mul(2u32) as isize) as *mut opj_v8_t
-                    as *mut core::ffi::c_void,
-                &mut *a.add((i as usize).wrapping_mul(width as OPJ_SIZE_T)) as *mut OPJ_FLOAT32
-                    as *const core::ffi::c_void,
-                (nb_elts_read as OPJ_SIZE_T).wrapping_mul(core::mem::size_of::<OPJ_FLOAT32>()),
+            core::ptr::copy_nonoverlapping(
+                a.add((i as usize).wrapping_mul(width as usize)),
+                (*bi.offset(i.wrapping_mul(2u32) as isize)).f.as_mut_ptr(),
+                nb_elts_read as usize,
             );
             i += 1;
         }
@@ -891,12 +873,10 @@ pub(super) fn opj_dwt_decode_tile_97(mut tilec: *mut opj_tcd_tilecomp_t, mut num
                 opj_v8dwt_decode(&v);
                 k_1 = 0 as OPJ_UINT32;
                 while k_1 < rh {
-                    memcpy(
-                        &mut *aj.add((k_1 as usize).wrapping_mul(w as OPJ_SIZE_T))
-                            as *mut OPJ_FLOAT32 as *mut core::ffi::c_void,
-                        &mut *v.wavelet.offset(k_1 as isize) as *mut opj_v8_t
-                            as *const core::ffi::c_void,
-                        NB_ELTS_V8 as usize * core::mem::size_of::<OPJ_FLOAT32>(),
+                    core::ptr::copy_nonoverlapping(
+                        (*v.wavelet.offset(k_1 as isize)).f.as_ptr(),
+                        aj.add((k_1 as usize).wrapping_mul(w as usize)),
+                        NB_ELTS_V8 as usize,
                     );
                     k_1 += 1;
                 }
@@ -910,12 +890,10 @@ pub(super) fn opj_dwt_decode_tile_97(mut tilec: *mut opj_tcd_tilecomp_t, mut num
                 opj_v8dwt_decode(&v);
                 k_2 = 0 as OPJ_UINT32;
                 while k_2 < rh {
-                    memcpy(
-                        &mut *aj.add((k_2 as usize).wrapping_mul(w as OPJ_SIZE_T))
-                            as *mut OPJ_FLOAT32 as *mut core::ffi::c_void,
-                        &mut *v.wavelet.offset(k_2 as isize) as *mut opj_v8_t
-                            as *const core::ffi::c_void,
-                        (j as OPJ_SIZE_T).wrapping_mul(core::mem::size_of::<OPJ_FLOAT32>()),
+                    core::ptr::copy_nonoverlapping(
+                        (*v.wavelet.offset(k_2 as isize)).f.as_ptr(),
+                        aj.add((k_2 as usize).wrapping_mul(w as usize)),
+                        j as usize,
                     );
                     k_2 += 1;
                 }

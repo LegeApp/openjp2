@@ -1,13 +1,6 @@
 use crate::openjpeg::*;
 use super::types::*;
 
-extern "C" {
-    fn memcpy(
-        _: *mut core::ffi::c_void,
-        _: *const core::ffi::c_void,
-        _: usize,
-    ) -> *mut core::ffi::c_void;
-}
 
 /*
 ==========================================================
@@ -15,7 +8,7 @@ extern "C" {
 ==========================================================
 */
 /* * Process one line for the horizontal pass of the 5x3 forward transform */
-pub(super) unsafe extern "C" fn opj_dwt_encode_and_deinterleave_h_one_row(
+pub(super) unsafe fn opj_dwt_encode_and_deinterleave_h_one_row(
     mut rowIn: *mut core::ffi::c_void,
     mut tmpIn: *mut core::ffi::c_void,
     mut width: OPJ_UINT32,
@@ -59,11 +52,7 @@ pub(super) unsafe extern "C" fn opj_dwt_encode_and_deinterleave_h_one_row(
                             + 2i32)
                             >> 2i32)
                 }
-                memcpy(
-                    row.offset(sn as isize) as *mut core::ffi::c_void,
-                    tmp.offset(sn as isize) as *const core::ffi::c_void,
-                    (dn as OPJ_SIZE_T).wrapping_mul(core::mem::size_of::<OPJ_INT32>()),
-                );
+                core::ptr::copy_nonoverlapping(tmp.offset(sn as isize), row.offset(sn as isize), dn as usize);
             }
         } else if width == 1u32 {
             let fresh33 = &mut (*row.offset(0));
@@ -97,11 +86,7 @@ pub(super) unsafe extern "C" fn opj_dwt_encode_and_deinterleave_h_one_row(
                     + ((*tmp.offset((sn + i_0) as isize) + *tmp.offset((sn + i_0) as isize) + 2i32)
                         >> 2i32)
             }
-            memcpy(
-                row.offset(sn as isize) as *mut core::ffi::c_void,
-                tmp.offset(sn as isize) as *const core::ffi::c_void,
-                (dn as OPJ_SIZE_T).wrapping_mul(core::mem::size_of::<OPJ_INT32>()),
-            );
+            core::ptr::copy_nonoverlapping(tmp.offset(sn as isize), row.offset(sn as isize), dn as usize);
         };
     }
 }
@@ -120,10 +105,10 @@ pub(super) fn opj_dwt_fetch_cols_vertical_pass(
             let mut k: OPJ_UINT32 = 0;
             k = 0 as OPJ_UINT32;
             while k < height {
-                memcpy(
-                    tmp.offset((NB_ELTS_V8 * k) as isize) as *mut core::ffi::c_void,
-                    array.offset(k.wrapping_mul(stride_width) as isize) as *const core::ffi::c_void,
-                    NB_ELTS_V8 as usize * core::mem::size_of::<OPJ_INT32>(),
+                core::ptr::copy_nonoverlapping(
+                    array.offset(k.wrapping_mul(stride_width) as isize),
+                    tmp.offset((NB_ELTS_V8 * k) as isize),
+                    NB_ELTS_V8 as usize,
                 );
                 k += 1;
             }
@@ -171,11 +156,7 @@ pub(super) fn opj_dwt_deinterleave_v_cols(
             while i > 0 {
                 i -= 1;
                 if cols == NB_ELTS_V8 {
-                    memcpy(
-                        l_dest as *mut core::ffi::c_void,
-                        l_src as *const core::ffi::c_void,
-                        NB_ELTS_V8 as usize * core::mem::size_of::<OPJ_INT32>(),
-                    );
+                    core::ptr::copy_nonoverlapping(l_src, l_dest, NB_ELTS_V8 as usize);
                 } else {
                     *l_dest = *l_src;
                     if cols <= 7 {
@@ -197,7 +178,7 @@ pub(super) fn opj_dwt_deinterleave_v_cols(
 
 /* Forward 5-3 transform, for the vertical pass, processing cols columns */
 /* where cols <= NB_ELTS_V8 */
-pub(super) unsafe extern "C" fn opj_dwt_encode_and_deinterleave_v(
+pub(super) unsafe fn opj_dwt_encode_and_deinterleave_v(
     mut arrayIn: *mut core::ffi::c_void,
     mut tmpIn: *mut core::ffi::c_void,
     mut height: OPJ_UINT32,
