@@ -286,26 +286,30 @@ fn v8_encode_1_real_safe(buf: &mut [f32], dn: usize, sn: usize, even: bool) {
     v8_encode_step1_safe(buf, a * nb, sn, dwt_invK);
 }
 
-/// Safe v8 decode step1: scale every NB-wide group from start..end at stride 2*NB
-/// w_offset is the flat f32 index of the band start (wavelet[a] or wavelet[b])
-fn v8_decode_step1_safe(buf: &mut [f32], w_offset: usize, start: usize, end: usize, c: f32) {
+/// Safe v8 decode step1 over packed wavelet groups at stride 2.
+fn v8_decode_step1_safe(
+    wavelet: &mut [opj_v8_t],
+    w_group: usize,
+    start: usize,
+    end: usize,
+    c: f32,
+) {
     let nb = NB_ELTS_V8 as usize;
     for i in start..end {
-        let base = w_offset + i * 2 * nb;
+        let group = w_group + i * 2;
         for lane in 0..nb {
-            buf[base + lane] *= c;
+            unsafe {
+                wavelet[group].f[lane] *= c;
+            }
         }
     }
 }
 
-/// Safe v8 decode step2: lifting update with window support
-/// l_offset: flat f32 index of the "l" pointer (wavelet[b] or wavelet[a])
-/// w_offset: flat f32 index of the "w" pointer (wavelet[a+1] or wavelet[b+1])
-/// start > 0 skips ahead: fw = w + 2*NB*start, fl = fw - 2*NB
+/// Safe v8 decode step2: lifting update with window support on packed groups.
 fn v8_decode_step2_safe(
-    buf: &mut [f32],
-    l_offset: usize,
-    w_offset: usize,
+    wavelet: &mut [opj_v8_t],
+    l_group: usize,
+    w_group: usize,
     start: usize,
     end: usize,
     m: usize,
@@ -313,31 +317,33 @@ fn v8_decode_step2_safe(
 ) {
     let nb = NB_ELTS_V8 as usize;
     let imax = end.min(m);
-    let mut fw = w_offset + 2 * nb * start;
-    let mut fl = if start > 0 { fw - 2 * nb } else { l_offset };
+    let mut fw = w_group + 2 * start;
+    let mut fl = if start > 0 { fw - 2 } else { l_group };
 
     for _i in start..imax {
         for lane in 0..nb {
-            buf[fw - nb + lane] += (buf[fl + lane] + buf[fw + lane]) * c;
+            unsafe {
+                wavelet[fw - 1].f[lane] += (wavelet[fl].f[lane] + wavelet[fw].f[lane]) * c;
+            }
         }
         fl = fw;
-        fw += 2 * nb;
+        fw += 2;
     }
 
     if m < end {
         debug_assert!(m + 1 == end);
         let c2 = c + c;
         for lane in 0..nb {
-            buf[fw - nb + lane] += buf[fl + lane] * c2;
+            unsafe {
+                wavelet[fw - 1].f[lane] += wavelet[fl].f[lane] * c2;
+            }
         }
     }
 }
 
-/// Safe v8 inverse 9-7 transform in 1-D
-/// buf: flat f32 slice over the interleaved wavelet buffer (length ≥ 2*(sn+dn)*NB)
-/// win_l / win_h: subwindow ranges for partial decode support
+/// Safe v8 inverse 9-7 transform in 1-D over packed wavelet groups.
 fn v8_decode_safe(
-    buf: &mut [f32],
+    wavelet: &mut [opj_v8_t],
     sn: i32,
     dn: i32,
     cas: i32,
@@ -346,7 +352,6 @@ fn v8_decode_safe(
     win_h_x0: usize,
     win_h_x1: usize,
 ) {
-    let nb = NB_ELTS_V8 as usize;
     // BUG_WEIRD_TWO_INVK: historic constant; compensated in tcd.c step-size calc
     let _two_invK = 1.625_732_4_f32;
 
@@ -363,41 +368,41 @@ fn v8_decode_safe(
     };
 
     // Step 1: scale low-pass (a) and high-pass (b) bands
-    v8_decode_step1_safe(buf, a * nb, win_l_x0, win_l_x1, dwt_K);
-    v8_decode_step1_safe(buf, b * nb, win_h_x0, win_h_x1, dwt_invK);
+    v8_decode_step1_safe(wavelet, a, win_l_x0, win_l_x1, dwt_K);
+    v8_decode_step1_safe(wavelet, b, win_h_x0, win_h_x1, dwt_invK);
 
     // Four inverse lifting steps (delta → gamma → beta → alpha)
     v8_decode_step2_safe(
-        buf,
-        b * nb,
-        (a + 1) * nb,
+        wavelet,
+        b,
+        a + 1,
         win_l_x0,
         win_l_x1,
         (sn.min(dn - a as i32)).max(0) as usize,
         -dwt_delta,
     );
     v8_decode_step2_safe(
-        buf,
-        a * nb,
-        (b + 1) * nb,
+        wavelet,
+        a,
+        b + 1,
         win_h_x0,
         win_h_x1,
         (dn.min(sn - b as i32)).max(0) as usize,
         -dwt_gamma,
     );
     v8_decode_step2_safe(
-        buf,
-        b * nb,
-        (a + 1) * nb,
+        wavelet,
+        b,
+        a + 1,
         win_l_x0,
         win_l_x1,
         (sn.min(dn - a as i32)).max(0) as usize,
         -dwt_beta,
     );
     v8_decode_step2_safe(
-        buf,
-        a * nb,
-        (b + 1) * nb,
+        wavelet,
+        a,
+        b + 1,
         win_h_x0,
         win_h_x1,
         (dn.min(sn - b as i32)).max(0) as usize,
@@ -539,11 +544,16 @@ fn v8dwt_decode(dwt: &mut V8DwtBufMut<'_>) {
     let win_l_x1 = dwt.win_l_x1 as usize;
     let win_h_x0 = dwt.win_h_x0 as usize;
     let win_h_x1 = dwt.win_h_x1 as usize;
-    let max_len = (sn.max(0) as usize).saturating_add(dn.max(0) as usize);
-    let buf = dwt
-        .as_f32_slice(max_len)
-        .expect("packed 9-7 scratch length overflow");
-    v8_decode_safe(buf, sn, dn, cas, win_l_x0, win_l_x1, win_h_x0, win_h_x1);
+    v8_decode_safe(
+        dwt.wavelet,
+        sn,
+        dn,
+        cas,
+        win_l_x0,
+        win_l_x1,
+        win_h_x0,
+        win_h_x1,
+    );
 }
 
 fn scatter_row_block_from_packed(

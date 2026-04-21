@@ -297,13 +297,6 @@ impl<'a> V8DwtBufMut<'a> {
         max_len.checked_mul(2)
     }
 
-    pub fn as_f32_slice(&mut self, max_len: usize) -> Option<&mut [f32]> {
-        let len = Self::scratch_groups(max_len)? * NB_ELTS_V8 as usize;
-        unsafe {
-            Some(core::slice::from_raw_parts_mut(self.wavelet.as_mut_ptr() as *mut f32, len))
-        }
-    }
-
     #[inline(always)]
     pub fn group_mut(&mut self, group: usize) -> &mut [OPJ_FLOAT32; NB_ELTS_V8 as usize] {
         unsafe { &mut self.wavelet[group].f }
