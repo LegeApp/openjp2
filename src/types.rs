@@ -1126,6 +1126,133 @@ pub(crate) struct opj_tcd_tilecomp {
 }
 pub(crate) type opj_tcd_tilecomp_t = opj_tcd_tilecomp;
 
+impl opj_tcd_tilecomp {
+    /// Returns `(resolutions, tile_data)` for 5-3 integer DWT encode.
+    ///
+    /// Concentrates the `from_raw_parts` calls needed to build a DWT encode view.
+    /// Resolutions use `self.numresolutions`; data length is `(x1-x0)*(y1-y0)`.
+    pub(crate) fn dwt_encode_parts_i32<'a>(
+        &'a mut self,
+    ) -> (&'a [opj_tcd_resolution_t], &'a mut [i32]) {
+        let numres = self.numresolutions as usize;
+        let data_len = (self.x1 - self.x0) as usize * (self.y1 - self.y0) as usize;
+        unsafe {
+            let resolutions = if self.resolutions.is_null() || numres == 0 {
+                &[]
+            } else {
+                std::slice::from_raw_parts(self.resolutions, numres)
+            };
+            let data = if self.data.is_null() || data_len == 0 {
+                &mut []
+            } else {
+                std::slice::from_raw_parts_mut(self.data, data_len)
+            };
+            (resolutions, data)
+        }
+    }
+
+    /// Returns `(resolutions, tile_data)` for 9-7 float DWT encode.
+    ///
+    /// Tile data pointer is reinterpreted as `f32`; the OPJ_INT32 storage is
+    /// used as a raw float buffer during the irreversible transform.
+    pub(crate) fn dwt_encode_parts_f32<'a>(
+        &'a mut self,
+    ) -> (&'a [opj_tcd_resolution_t], &'a mut [f32]) {
+        let numres = self.numresolutions as usize;
+        let data_len = (self.x1 - self.x0) as usize * (self.y1 - self.y0) as usize;
+        unsafe {
+            let resolutions = if self.resolutions.is_null() || numres == 0 {
+                &[]
+            } else {
+                std::slice::from_raw_parts(self.resolutions, numres)
+            };
+            let data = if self.data.is_null() || data_len == 0 {
+                &mut []
+            } else {
+                std::slice::from_raw_parts_mut(self.data as *mut f32, data_len)
+            };
+            (resolutions, data)
+        }
+    }
+
+    /// Returns `(resolutions, tile_data, data_win)` for 5-3 integer DWT decode.
+    ///
+    /// `numres` controls how many resolution entries are exposed (may differ from
+    /// `self.numresolutions`). The windowed output length is derived from the last
+    /// resolution's win bounds.
+    pub(crate) fn dwt_decode_parts_i32<'a>(
+        &'a mut self,
+        numres: usize,
+    ) -> (&'a [opj_tcd_resolution_t], &'a mut [i32], &'a mut [i32]) {
+        let data_len = (self.x1 - self.x0) as usize * (self.y1 - self.y0) as usize;
+        unsafe {
+            let resolutions = if self.resolutions.is_null() || numres == 0 {
+                &[]
+            } else {
+                std::slice::from_raw_parts(self.resolutions, numres)
+            };
+            let win_len = if resolutions.is_empty() {
+                0
+            } else {
+                let tr_max = &resolutions[numres - 1];
+                let win_w = tr_max.win_x1.wrapping_sub(tr_max.win_x0) as usize;
+                let win_h = tr_max.win_y1.wrapping_sub(tr_max.win_y0) as usize;
+                win_w.saturating_mul(win_h)
+            };
+            let data = if self.data.is_null() || data_len == 0 {
+                &mut []
+            } else {
+                std::slice::from_raw_parts_mut(self.data, data_len)
+            };
+            let data_win = if self.data_win.is_null() || win_len == 0 {
+                &mut []
+            } else {
+                std::slice::from_raw_parts_mut(self.data_win, win_len)
+            };
+            (resolutions, data, data_win)
+        }
+    }
+
+    /// Returns `(resolutions, tile_data, data_win)` for 9-7 float DWT decode.
+    ///
+    /// Tile data length is derived from the last resolution's pixel dimensions
+    /// (the maximum resolution), not from `tilec.x1/y1` directly. Data pointer
+    /// is reinterpreted as `f32`.
+    pub(crate) fn dwt_decode_parts_f32<'a>(
+        &'a mut self,
+        numres: usize,
+    ) -> (&'a [opj_tcd_resolution_t], &'a mut [f32], &'a mut [i32]) {
+        unsafe {
+            let resolutions = if self.resolutions.is_null() || numres == 0 {
+                &[]
+            } else {
+                std::slice::from_raw_parts(self.resolutions, numres)
+            };
+            let (data_len, win_len) = if resolutions.is_empty() {
+                (0, 0)
+            } else {
+                let max_res = &resolutions[numres - 1];
+                let dl =
+                    (max_res.x1 - max_res.x0) as usize * (max_res.y1 - max_res.y0) as usize;
+                let win_w = max_res.win_x1.wrapping_sub(max_res.win_x0) as usize;
+                let win_h = max_res.win_y1.wrapping_sub(max_res.win_y0) as usize;
+                (dl, win_w.saturating_mul(win_h))
+            };
+            let data = if self.data.is_null() || data_len == 0 {
+                &mut []
+            } else {
+                std::slice::from_raw_parts_mut(self.data as *mut f32, data_len)
+            };
+            let data_win = if self.data_win.is_null() || win_len == 0 {
+                &mut []
+            } else {
+                std::slice::from_raw_parts_mut(self.data_win, win_len)
+            };
+            (resolutions, data, data_win)
+        }
+    }
+}
+
 #[derive(Copy, Clone)]
 pub(crate) struct opj_tcd_resolution {
     pub x0: OPJ_INT32,

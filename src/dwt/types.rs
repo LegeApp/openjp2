@@ -403,105 +403,72 @@ pub(super) fn resolution_span(resolution: &opj_tcd_resolution_t) -> (usize, usiz
 
 /// Constructor for 5-3 integer DWT encode view
 pub(crate) fn make_dwt_encode_i32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t) -> DwtTileCompI32View<'a> {
-    let numres = tilec.numresolutions as usize;
-    let data_len = (tilec.x1 - tilec.x0) as usize * (tilec.y1 - tilec.y0) as usize;
+    let x0 = tilec.x0 as u32;
+    let y0 = tilec.y0 as u32;
+    let x1 = tilec.x1 as u32;
+    let y1 = tilec.y1 as u32;
+    let win_x0 = tilec.win_x0;
+    let win_y0 = tilec.win_y0;
+    let win_x1 = tilec.win_x1;
+    let win_y1 = tilec.win_y1;
+    let num_resolutions = tilec.numresolutions;
+    let (resolutions, data) = tilec.dwt_encode_parts_i32();
     DwtTileCompI32View {
-        tile: DwtTileCompView {
-            x0: tilec.x0 as u32,
-            y0: tilec.y0 as u32,
-            x1: tilec.x1 as u32,
-            y1: tilec.y1 as u32,
-            win_x0: tilec.win_x0,
-            win_y0: tilec.win_y0,
-            win_x1: tilec.win_x1,
-            win_y1: tilec.win_y1,
-            num_resolutions: tilec.numresolutions,
-            resolutions: unsafe { std::slice::from_raw_parts(tilec.resolutions, numres) },
-        },
-        data: unsafe { std::slice::from_raw_parts_mut(tilec.data as *mut i32, data_len) },
+        tile: DwtTileCompView { x0, y0, x1, y1, win_x0, win_y0, win_x1, win_y1, num_resolutions, resolutions },
+        data,
     }
 }
 
 /// Constructor for 9-7 real DWT encode view
 pub(crate) fn make_dwt_encode_f32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t) -> DwtTileCompF32View<'a> {
-    let numres = tilec.numresolutions as usize;
-    let data_len = (tilec.x1 - tilec.x0) as usize * (tilec.y1 - tilec.y0) as usize;
+    let x0 = tilec.x0 as u32;
+    let y0 = tilec.y0 as u32;
+    let x1 = tilec.x1 as u32;
+    let y1 = tilec.y1 as u32;
+    let win_x0 = tilec.win_x0;
+    let win_y0 = tilec.win_y0;
+    let win_x1 = tilec.win_x1;
+    let win_y1 = tilec.win_y1;
+    let num_resolutions = tilec.numresolutions;
+    let (resolutions, data) = tilec.dwt_encode_parts_f32();
     DwtTileCompF32View {
-        tile: DwtTileCompView {
-            x0: tilec.x0 as u32,
-            y0: tilec.y0 as u32,
-            x1: tilec.x1 as u32,
-            y1: tilec.y1 as u32,
-            win_x0: tilec.win_x0,
-            win_y0: tilec.win_y0,
-            win_x1: tilec.win_x1,
-            win_y1: tilec.win_y1,
-            num_resolutions: tilec.numresolutions,
-            resolutions: unsafe { std::slice::from_raw_parts(tilec.resolutions, numres) },
-        },
-        data: unsafe { std::slice::from_raw_parts_mut(tilec.data as *mut f32, data_len) },
+        tile: DwtTileCompView { x0, y0, x1, y1, win_x0, win_y0, win_x1, win_y1, num_resolutions, resolutions },
+        data,
     }
 }
 
 /// Constructor for 5-3 integer DWT decode view
 pub(crate) fn make_dwt_decode_i32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t, numres: u32) -> DwtDecodeI32View<'a> {
-    let w = (tilec.x1 - tilec.x0) as usize;
-    let h = (tilec.y1 - tilec.y0) as usize;
-    let resolutions = unsafe { std::slice::from_raw_parts(tilec.resolutions, numres as usize) };
-    let tr_max = &resolutions[numres as usize - 1];
-    let win_w = tr_max.win_x1.wrapping_sub(tr_max.win_x0) as usize;
-    let win_h = tr_max.win_y1.wrapping_sub(tr_max.win_y0) as usize;
-    let win_len = win_w.saturating_mul(win_h);
-    let data_win = if tilec.data_win.is_null() || win_len == 0 {
-        &mut []
-    } else {
-        unsafe { std::slice::from_raw_parts_mut(tilec.data_win, win_len) }
-    };
+    let x0 = tilec.x0 as u32;
+    let y0 = tilec.y0 as u32;
+    let x1 = tilec.x1 as u32;
+    let y1 = tilec.y1 as u32;
+    let win_x0 = tilec.win_x0;
+    let win_y0 = tilec.win_y0;
+    let win_x1 = tilec.win_x1;
+    let win_y1 = tilec.win_y1;
+    let (resolutions, data, data_win) = tilec.dwt_decode_parts_i32(numres as usize);
     DwtDecodeI32View {
-        tile: DwtTileCompView {
-            x0: tilec.x0 as u32,
-            y0: tilec.y0 as u32,
-            x1: tilec.x1 as u32,
-            y1: tilec.y1 as u32,
-            win_x0: tilec.win_x0,
-            win_y0: tilec.win_y0,
-            win_x1: tilec.win_x1,
-            win_y1: tilec.win_y1,
-            num_resolutions: numres,
-            resolutions,
-        },
-        data: unsafe { std::slice::from_raw_parts_mut(tilec.data as *mut i32, w * h) },
+        tile: DwtTileCompView { x0, y0, x1, y1, win_x0, win_y0, win_x1, win_y1, num_resolutions: numres, resolutions },
+        data,
         data_win,
     }
 }
 
 /// Constructor for 9-7 real DWT decode view
 pub(crate) fn make_dwt_decode_f32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t, numres: u32) -> DwtDecodeF32View<'a> {
-    let resolutions = unsafe { std::slice::from_raw_parts(tilec.resolutions, numres as usize) };
-    let tile = DwtTileCompView {
-        x0: tilec.x0 as u32,
-        y0: tilec.y0 as u32,
-        x1: tilec.x1 as u32,
-        y1: tilec.y1 as u32,
-        win_x0: tilec.win_x0,
-        win_y0: tilec.win_y0,
-        win_x1: tilec.win_x1,
-        win_y1: tilec.win_y1,
-        num_resolutions: numres,
-        resolutions,
-    };
-    let max_res = tile.max_resolution();
-    let data_len = ((max_res.x1 - max_res.x0) as usize) * ((max_res.y1 - max_res.y0) as usize);
-    let win_len = (max_res.win_x1.wrapping_sub(max_res.win_x0) as usize)
-        .saturating_mul(max_res.win_y1.wrapping_sub(max_res.win_y0) as usize);
-    let data_win = if tilec.data_win.is_null() || win_len == 0 {
-        &mut []
-    } else {
-        unsafe { std::slice::from_raw_parts_mut(tilec.data_win, win_len) }
-    };
+    let x0 = tilec.x0 as u32;
+    let y0 = tilec.y0 as u32;
+    let x1 = tilec.x1 as u32;
+    let y1 = tilec.y1 as u32;
+    let win_x0 = tilec.win_x0;
+    let win_y0 = tilec.win_y0;
+    let win_x1 = tilec.win_x1;
+    let win_y1 = tilec.win_y1;
+    let (resolutions, data, data_win) = tilec.dwt_decode_parts_f32(numres as usize);
     DwtDecodeF32View {
-        tile,
-        data: unsafe { std::slice::from_raw_parts_mut(tilec.data as *mut f32, data_len) },
+        tile: DwtTileCompView { x0, y0, x1, y1, win_x0, win_y0, win_x1, win_y1, num_resolutions: numres, resolutions },
+        data,
         data_win,
     }
 }
