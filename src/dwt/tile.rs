@@ -234,8 +234,8 @@ pub(super) fn dwt_decode_tile(mut tile: DwtDecodeI32View<'_>, numres: u32) -> bo
 
 pub(crate) fn dwt_decode_real(p_tcd: &opj_tcd, tile: DwtDecodeF32View<'_>, numres: u32) -> bool {
     if p_tcd.whole_tile_decoding != 0 {
-        opj_dwt_decode_tile_97(tile.tilec, numres) != 0
+        opj_dwt_decode_tile_97(tile, numres)
     } else {
-        opj_dwt_decode_partial_97(tile.tilec, numres) != 0
+        opj_dwt_decode_partial_97(tile, numres)
     }
 }

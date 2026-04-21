@@ -348,7 +348,7 @@ fn v8_decode_safe(
 ) {
     let nb = NB_ELTS_V8 as usize;
     // BUG_WEIRD_TWO_INVK: historic constant; compensated in tcd.c step-size calc
-    let two_invK = 1.625_732_4_f32;
+    let _two_invK = 1.625_732_4_f32;
 
     let (a, b) = if cas == 0 {
         if dn <= 0 && sn <= 1 {
@@ -542,804 +542,529 @@ pub(super) unsafe fn opj_dwt_encode_and_deinterleave_v_real(
 /* </summary>                           */
 #[inline]
 
-pub(super) fn opj_v8dwt_interleave_h(
-    mut dwt: &opj_v8dwt_t,
-    mut a: *mut OPJ_FLOAT32,
-    mut width: OPJ_UINT32,
-    mut remaining_height: OPJ_UINT32,
+fn v8dwt_interleave_h(
+    dwt: &mut V8DwtBufMut<'_>,
+    src: &[f32],
+    width: usize,
+    remaining_height: usize,
 ) {
-    unsafe {
-        let mut bi = (*dwt).wavelet.offset((*dwt).cas as isize) as *mut OPJ_FLOAT32;
-        let mut i: OPJ_UINT32 = 0;
-        let mut k: OPJ_UINT32 = 0;
-        let mut x0 = (*dwt).win_l_x0;
-        let mut x1 = (*dwt).win_l_x1;
-        k = 0 as OPJ_UINT32;
-        while k < 2u32 {
-            if remaining_height >= NB_ELTS_V8
-                && a as OPJ_SIZE_T & 0xf == 0
-                && bi as OPJ_SIZE_T & 0xf == 0
-            {
-                /* Fast code path */
-                i = x0;
-                while i < x1 {
-                    let mut j = i;
-                    let mut dst = bi.offset((i * 2 * NB_ELTS_V8) as isize);
-                    *dst.offset(0) = *a.offset(j as isize);
-                    j += width;
-                    *dst.offset(1) = *a.offset(j as isize);
-                    j += width;
-                    *dst.offset(2) = *a.offset(j as isize);
-                    j += width;
-                    *dst.offset(3) = *a.offset(j as isize);
-                    j += width;
-                    *dst.offset(4) = *a.offset(j as isize);
-                    j += width;
-                    *dst.offset(5) = *a.offset(j as isize);
-                    j += width;
-                    *dst.offset(6) = *a.offset(j as isize);
-                    j += width;
-                    *dst.offset(7) = *a.offset(j as isize);
-                    i += 1;
-                }
-            } else {
-                /* Slow code path */
-                i = x0;
-                while i < x1 {
-                    let mut j = i;
-                    let mut dst = bi.offset((i * 2 * NB_ELTS_V8) as isize);
-                    *dst.offset(0) = *a.offset(j as isize);
-                    j += width;
-                    if remaining_height != 1u32 {
-                        *dst.offset(1) = *a.offset(j as isize);
-                        j += width;
-                        if remaining_height != 2u32 {
-                            *dst.offset(2) = *a.offset(j as isize);
-                            j += width;
-                            if remaining_height != 3u32 {
-                                *dst.offset(3) = *a.offset(j as isize);
-                                j += width;
-                                if remaining_height != 4u32 {
-                                    *dst.offset(4) = *a.offset(j as isize);
-                                    j += width;
-                                    if remaining_height != 5u32 {
-                                        *dst.offset(5) = *a.offset(j as isize);
-                                        j += width;
-                                        if remaining_height != 6u32 {
-                                            *dst.offset(6) = *a.offset(j as isize);
-                                            j += width;
-                                            if remaining_height != 7u32 {
-                                                *dst.offset(7) = *a.offset(j as isize)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    i += 1;
-                }
-            }
-            bi = (*dwt).wavelet.offset(1).offset(-((*dwt).cas as isize)) as *mut OPJ_FLOAT32;
-            a = a.offset((*dwt).sn as isize);
-            x0 = (*dwt).win_h_x0;
-            x1 = (*dwt).win_h_x1;
-            k += 1;
+    let cas = dwt.cas as usize;
+    let high_cas = (1 - dwt.cas) as usize;
+    let sn = dwt.sn as usize;
+    for x in dwt.win_l_x0..dwt.win_l_x1 {
+        let group = dwt.group_mut(cas + 2 * x as usize);
+        for lane in 0..remaining_height {
+            group[lane] = src[lane * width + x as usize];
+        }
+    }
+    for x in dwt.win_h_x0..dwt.win_h_x1 {
+        let group = dwt.group_mut(high_cas + 2 * x as usize);
+        for lane in 0..remaining_height {
+            group[lane] = src[lane * width + sn + x as usize];
         }
     }
 }
 
-pub(super) fn opj_v8dwt_interleave_partial_h(
-    mut dwt: &opj_v8dwt_t,
+fn v8dwt_interleave_partial_h(
+    dwt: &mut V8DwtBufMut<'_>,
     sa: &SparseArray,
-    sa_line: OPJ_UINT32,
-    remaining_height: OPJ_UINT32,
+    sa_line: u32,
+    remaining_height: u32,
 ) {
-    unsafe {
-        let mut i: OPJ_UINT32 = 0;
-        i = 0 as OPJ_UINT32;
-        while i < remaining_height {
-            let ret = sparse_array_read(
-                sa,
-                (*dwt).win_l_x0,
-                sa_line.wrapping_add(i),
-                (*dwt).win_l_x1,
-                sa_line.wrapping_add(i).wrapping_add(1u32),
-                ((*dwt)
-                    .wavelet
-                    .offset((*dwt).cas as isize)
-                    .offset((2u32).wrapping_mul((*dwt).win_l_x0) as isize)
-                    as *mut OPJ_INT32)
-                    .offset(i as isize),
-                2 * NB_ELTS_V8,
-                0 as OPJ_UINT32,
-                true,
-            );
-            assert!(ret);
-            let ret = sparse_array_read(
-                sa,
-                ((*dwt).sn as OPJ_UINT32).wrapping_add((*dwt).win_h_x0),
-                sa_line.wrapping_add(i),
-                ((*dwt).sn as OPJ_UINT32).wrapping_add((*dwt).win_h_x1),
-                sa_line.wrapping_add(i).wrapping_add(1u32),
-                ((*dwt)
-                    .wavelet
-                    .offset(1)
-                    .offset(-((*dwt).cas as isize))
-                    .offset((2u32).wrapping_mul((*dwt).win_h_x0) as isize)
-                    as *mut OPJ_INT32)
-                    .offset(i as isize),
-                2 * NB_ELTS_V8,
-                0 as OPJ_UINT32,
-                true,
-            );
-            assert!(ret);
-            i += 1;
-        }
-    }
-}
-
-#[inline]
-pub(super) fn opj_v8dwt_interleave_v(
-    mut dwt: &opj_v8dwt_t,
-    mut a: *mut OPJ_FLOAT32,
-    mut width: OPJ_UINT32,
-    mut nb_elts_read: OPJ_UINT32,
-) {
-    unsafe {
-        let mut bi = (*dwt).wavelet.offset((*dwt).cas as isize);
-        let mut i: OPJ_UINT32 = 0;
-        i = (*dwt).win_l_x0;
-        while i < (*dwt).win_l_x1 {
-            core::ptr::copy_nonoverlapping(
-                a.add((i as usize).wrapping_mul(width as usize)),
-                (*bi.offset(i.wrapping_mul(2u32) as isize)).f.as_mut_ptr(),
-                nb_elts_read as usize,
-            );
-            i += 1;
-        }
-        a = a.add(((*dwt).sn as OPJ_UINT32 as usize).wrapping_mul(width as OPJ_SIZE_T));
-        bi = (*dwt).wavelet.offset(1).offset(-((*dwt).cas as isize));
-        i = (*dwt).win_h_x0;
-        while i < (*dwt).win_h_x1 {
-            core::ptr::copy_nonoverlapping(
-                a.add((i as usize).wrapping_mul(width as usize)),
-                (*bi.offset(i.wrapping_mul(2u32) as isize)).f.as_mut_ptr(),
-                nb_elts_read as usize,
-            );
-            i += 1;
-        }
-    }
-}
-pub(super) fn opj_v8dwt_interleave_partial_v(
-    mut dwt: &opj_v8dwt_t,
-    sa: &SparseArray,
-    sa_col: OPJ_UINT32,
-    nb_elts_read: OPJ_UINT32,
-) {
-    unsafe {
+    for lane in 0..remaining_height {
         let ret = sparse_array_read(
             sa,
-            sa_col,
-            (*dwt).win_l_x0,
-            sa_col.wrapping_add(nb_elts_read),
-            (*dwt).win_l_x1,
-            (*dwt)
-                .wavelet
-                .offset((*dwt).cas as isize)
-                .offset((2u32).wrapping_mul((*dwt).win_l_x0) as isize)
-                as *mut OPJ_INT32,
-            1 as OPJ_UINT32,
+            dwt.win_l_x0,
+            sa_line + lane,
+            dwt.win_l_x1,
+            sa_line + lane + 1,
+            dwt.band_lane_ptr(true, dwt.win_l_x0, lane),
             2 * NB_ELTS_V8,
+            0,
             true,
         );
         assert!(ret);
+
         let ret = sparse_array_read(
             sa,
-            sa_col,
-            ((*dwt).sn as OPJ_UINT32).wrapping_add((*dwt).win_h_x0),
-            sa_col.wrapping_add(nb_elts_read),
-            ((*dwt).sn as OPJ_UINT32).wrapping_add((*dwt).win_h_x1),
-            (*dwt)
-                .wavelet
-                .offset(1)
-                .offset(-((*dwt).cas as isize))
-                .offset((2u32).wrapping_mul((*dwt).win_h_x0) as isize)
-                as *mut OPJ_INT32,
-            1 as OPJ_UINT32,
+            dwt.sn as u32 + dwt.win_h_x0,
+            sa_line + lane,
+            dwt.sn as u32 + dwt.win_h_x1,
+            sa_line + lane + 1,
+            dwt.band_lane_ptr(false, dwt.win_h_x0, lane),
             2 * NB_ELTS_V8,
+            0,
             true,
         );
         assert!(ret);
     }
 }
 
-// Legacy wrapper: delegates to safe v8 decode step1
-pub(super) fn opj_v8dwt_decode_step1(
-    w: *mut opj_v8_t,
-    start: OPJ_UINT32,
-    end: OPJ_UINT32,
-    c: OPJ_FLOAT32,
+fn v8dwt_interleave_v(
+    dwt: &mut V8DwtBufMut<'_>,
+    src: &[f32],
+    width: usize,
+    nb_elts_read: usize,
 ) {
-    unsafe {
-        let nb = NB_ELTS_V8 as usize;
-        let len = end as usize * 2 * nb;
-        let buf = std::slice::from_raw_parts_mut(w as *mut f32, len.max(1));
-        v8_decode_step1_safe(buf, 0, start as usize, end as usize, c);
+    let cas = dwt.cas as usize;
+    let high_cas = (1 - dwt.cas) as usize;
+    let sn = dwt.sn as usize;
+    for y in dwt.win_l_x0..dwt.win_l_x1 {
+        let row = &src[y as usize * width..][..nb_elts_read];
+        dwt.group_mut(cas + 2 * y as usize)[..nb_elts_read].copy_from_slice(row);
+    }
+    for y in dwt.win_h_x0..dwt.win_h_x1 {
+        let row = &src[(sn + y as usize) * width..][..nb_elts_read];
+        dwt.group_mut(high_cas + 2 * y as usize)[..nb_elts_read]
+            .copy_from_slice(row);
     }
 }
 
-// Legacy wrapper: delegates to safe v8 decode step2
-pub(super) fn opj_v8dwt_decode_step2(
-    l: *mut opj_v8_t,
-    w: *mut opj_v8_t,
-    start: OPJ_UINT32,
-    end: OPJ_UINT32,
-    m: OPJ_UINT32,
-    c: OPJ_FLOAT32,
+fn v8dwt_interleave_partial_v(
+    dwt: &mut V8DwtBufMut<'_>,
+    sa: &SparseArray,
+    sa_col: u32,
+    nb_elts_read: u32,
 ) {
-    unsafe {
-        let nb = NB_ELTS_V8 as usize;
-        // Both l and w point into the same wavelet allocation; find the base
-        let base = (l as *mut f32).min(w as *mut f32);
-        let l_idx = (l as *mut f32).offset_from(base) as usize;
-        let w_idx = (w as *mut f32).offset_from(base) as usize;
-        let max_offset = w_idx + 2 * nb * end.max(m) as usize + nb;
-        let buf = std::slice::from_raw_parts_mut(base, max_offset);
-        v8_decode_step2_safe(
-            buf,
-            l_idx,
-            w_idx,
-            start as usize,
-            end as usize,
-            m as usize,
-            c,
-        );
-    }
-}
-/* Inverse 9-7 wavelet transform in 1-D */
-pub(super) fn opj_v8dwt_decode(dwt: &opj_v8dwt_t) {
-    unsafe {
-        let nb = NB_ELTS_V8 as usize;
-        let sn = dwt.sn;
-        let dn = dwt.dn;
-        // Buffer covers all interleaved elements; upper bound: 2*(sn+dn+2) v8 groups
-        let buf_len = (2 * (sn + dn + 2) as usize).max(2) * nb;
-        let buf = std::slice::from_raw_parts_mut(dwt.wavelet as *mut f32, buf_len);
-        v8_decode_safe(
-            buf,
-            sn,
-            dn,
-            dwt.cas,
-            dwt.win_l_x0 as usize,
-            dwt.win_l_x1 as usize,
-            dwt.win_h_x0 as usize,
-            dwt.win_h_x1 as usize,
-        );
-    }
+    let ret = sparse_array_read(
+        sa,
+        sa_col,
+        dwt.win_l_x0,
+        sa_col + nb_elts_read,
+        dwt.win_l_x1,
+        dwt.band_sample_ptr(true, dwt.win_l_x0),
+        1,
+        2 * NB_ELTS_V8,
+        true,
+    );
+    assert!(ret);
+
+    let ret = sparse_array_read(
+        sa,
+        sa_col,
+        dwt.sn as u32 + dwt.win_h_x0,
+        sa_col + nb_elts_read,
+        dwt.sn as u32 + dwt.win_h_x1,
+        dwt.band_sample_ptr(false, dwt.win_h_x0),
+        1,
+        2 * NB_ELTS_V8,
+        true,
+    );
+    assert!(ret);
 }
 
-/* <summary>                             */
-/* Inverse 9-7 wavelet transform in 2-D. */
-/* </summary>                            */
+fn v8dwt_decode(dwt: &mut V8DwtBufMut<'_>) {
+    let sn = dwt.sn;
+    let dn = dwt.dn;
+    let cas = dwt.cas;
+    let win_l_x0 = dwt.win_l_x0 as usize;
+    let win_l_x1 = dwt.win_l_x1 as usize;
+    let win_h_x0 = dwt.win_h_x0 as usize;
+    let win_h_x1 = dwt.win_h_x1 as usize;
+    let max_len = (sn.max(0) as usize).saturating_add(dn.max(0) as usize);
+    let buf = dwt
+        .as_f32_slice(max_len)
+        .expect("packed 9-7 scratch length overflow");
+    v8_decode_safe(buf, sn, dn, cas, win_l_x0, win_l_x1, win_h_x0, win_h_x1);
+}
 
-pub(super) fn opj_dwt_decode_tile_97(
-    mut tilec: *mut opj_tcd_tilecomp_t,
-    mut numres: OPJ_UINT32,
-) -> OPJ_BOOL {
-    unsafe {
-        let mut h = opj_v8dwt_t {
-            wavelet: std::ptr::null_mut::<opj_v8_t>(),
-            dn: 0,
-            sn: 0,
-            cas: 0,
-            win_l_x0: 0,
-            win_l_x1: 0,
-            win_h_x0: 0,
-            win_h_x1: 0,
-        }; /* width of the resolution level computed */
-        let mut v = opj_v8dwt_t {
-            wavelet: std::ptr::null_mut::<opj_v8_t>(),
-            dn: 0,
-            sn: 0,
-            cas: 0,
-            win_l_x0: 0,
-            win_l_x1: 0,
-            win_h_x0: 0,
-            win_h_x1: 0,
-        }; /* height of the resolution level computed */
-        let mut res = (*tilec).resolutions;
-        let mut rw = ((*res).x1 - (*res).x0) as OPJ_UINT32;
-        let mut rh = ((*res).y1 - (*res).y0) as OPJ_UINT32;
-        let mut w = ((*(*tilec)
-            .resolutions
-            .offset((*tilec).minimum_num_resolutions.wrapping_sub(1u32) as isize))
-        .x1 - (*(*tilec)
-            .resolutions
-            .offset((*tilec).minimum_num_resolutions.wrapping_sub(1u32) as isize))
-        .x0) as OPJ_UINT32;
-        let mut l_data_size: OPJ_SIZE_T = 0;
-        if numres == 1u32 {
-            return 1i32;
+fn scatter_row_block_from_packed(
+    dwt: &mut V8DwtBufMut<'_>,
+    dst: &mut [f32],
+    width: usize,
+    rw: usize,
+    rows: usize,
+) {
+    for x in 0..rw {
+        let group = dwt.group_mut(x);
+        for lane in 0..rows {
+            dst[lane * width + x] = group[lane];
         }
-        l_data_size = opj_dwt_max_resolution(res, numres) as OPJ_SIZE_T;
-        /* overflow check */
-        if l_data_size > (usize::MAX).wrapping_div(core::mem::size_of::<opj_v8_t>()) {
-            /* FIXME event manager error callback */
-            return 0i32;
-        }
-        let _h_buf = match AlignedVec::<opj_v8_t>::new(l_data_size, 16) {
-            Some(b) => b,
-            None => return 0i32,
-        };
-        h.wavelet = _h_buf.as_mut_ptr(); /* width of the resolution level computed */
-        v.wavelet = h.wavelet; /* height of the resolution level computed */
-        loop {
-            numres = numres.wrapping_sub(1);
-            if numres == 0 {
-                break;
-            }
-            let mut aj = (*tilec).data as *mut OPJ_FLOAT32;
-            let mut j: OPJ_UINT32 = 0;
-            h.sn = rw as OPJ_INT32;
-            v.sn = rh as OPJ_INT32;
-            res = res.offset(1);
-            rw = ((*res).x1 - (*res).x0) as OPJ_UINT32;
-            rh = ((*res).y1 - (*res).y0) as OPJ_UINT32;
-            h.dn = rw.wrapping_sub(h.sn as OPJ_UINT32) as OPJ_INT32;
-            h.cas = (*res).x0 % 2i32;
-            h.win_l_x0 = 0 as OPJ_UINT32;
-            h.win_l_x1 = h.sn as OPJ_UINT32;
-            h.win_h_x0 = 0 as OPJ_UINT32;
-            h.win_h_x1 = h.dn as OPJ_UINT32;
-            j = 0 as OPJ_UINT32;
-            while j + (NB_ELTS_V8 - 1) < rh {
-                let mut k: OPJ_UINT32 = 0;
-                opj_v8dwt_interleave_h(&h, aj, w, NB_ELTS_V8);
-                opj_v8dwt_decode(&h);
-                /* To be adapted if NB_ELTS_V8 changes */
-                k = 0 as OPJ_UINT32;
-                while k < rw {
-                    *aj.offset(k as isize) = (*h.wavelet.offset(k as isize)).f[0_usize];
-                    *aj.add((k as usize).wrapping_add(w as OPJ_SIZE_T)) =
-                        (*h.wavelet.offset(k as isize)).f[1];
-                    *aj.add((k as usize).wrapping_add((w as OPJ_SIZE_T).wrapping_mul(2))) =
-                        (*h.wavelet.offset(k as isize)).f[2];
-                    *aj.add((k as usize).wrapping_add((w as OPJ_SIZE_T).wrapping_mul(3))) =
-                        (*h.wavelet.offset(k as isize)).f[3];
-                    k += 1;
-                }
-                k = 0 as OPJ_UINT32;
-                while k < rw {
-                    *aj.add((k as usize).wrapping_add((w as OPJ_SIZE_T).wrapping_mul(4))) =
-                        (*h.wavelet.offset(k as isize)).f[4];
-                    *aj.add((k as usize).wrapping_add((w as OPJ_SIZE_T).wrapping_mul(5))) =
-                        (*h.wavelet.offset(k as isize)).f[5];
-                    *aj.add((k as usize).wrapping_add((w as OPJ_SIZE_T).wrapping_mul(6))) =
-                        (*h.wavelet.offset(k as isize)).f[6];
-                    *aj.add((k as usize).wrapping_add((w as OPJ_SIZE_T).wrapping_mul(7))) =
-                        (*h.wavelet.offset(k as isize)).f[7];
-                    k += 1;
-                }
-                aj = aj.offset((w * NB_ELTS_V8) as isize);
-                j += NB_ELTS_V8;
-            }
-            if j < rh {
-                let mut k_0: OPJ_UINT32 = 0;
-                opj_v8dwt_interleave_h(&h, aj, w, rh.wrapping_sub(j));
-                opj_v8dwt_decode(&h);
-                k_0 = 0 as OPJ_UINT32;
-                while k_0 < rw {
-                    let mut l: OPJ_UINT32 = 0;
-                    l = 0 as OPJ_UINT32;
-                    while l < rh.wrapping_sub(j) {
-                        *aj.add(
-                            (k_0 as usize).wrapping_add((w as OPJ_SIZE_T).wrapping_mul(l as usize)),
-                        ) = (*h.wavelet.offset(k_0 as isize)).f[l as usize];
-                        l += 1;
-                    }
-                    k_0 += 1;
-                }
-            }
-            v.dn = rh.wrapping_sub(v.sn as OPJ_UINT32) as OPJ_INT32;
-            v.cas = (*res).y0 % 2i32;
-            v.win_l_x0 = 0 as OPJ_UINT32;
-            v.win_l_x1 = v.sn as OPJ_UINT32;
-            v.win_h_x0 = 0 as OPJ_UINT32;
-            v.win_h_x1 = v.dn as OPJ_UINT32;
-            aj = (*tilec).data as *mut OPJ_FLOAT32;
-            j = rw;
-            while j > (NB_ELTS_V8 - 1) {
-                let mut k_1: OPJ_UINT32 = 0;
-                opj_v8dwt_interleave_v(&v, aj, w, NB_ELTS_V8);
-                opj_v8dwt_decode(&v);
-                k_1 = 0 as OPJ_UINT32;
-                while k_1 < rh {
-                    core::ptr::copy_nonoverlapping(
-                        (*v.wavelet.offset(k_1 as isize)).f.as_ptr(),
-                        aj.add((k_1 as usize).wrapping_mul(w as usize)),
-                        NB_ELTS_V8 as usize,
-                    );
-                    k_1 += 1;
-                }
-                aj = aj.offset(8);
-                j -= NB_ELTS_V8;
-            }
-            if rw & (NB_ELTS_V8 - 1) != 0 {
-                let mut k_2: OPJ_UINT32 = 0;
-                j = rw & (NB_ELTS_V8 - 1);
-                opj_v8dwt_interleave_v(&v, aj, w, j);
-                opj_v8dwt_decode(&v);
-                k_2 = 0 as OPJ_UINT32;
-                while k_2 < rh {
-                    core::ptr::copy_nonoverlapping(
-                        (*v.wavelet.offset(k_2 as isize)).f.as_ptr(),
-                        aj.add((k_2 as usize).wrapping_mul(w as usize)),
-                        j as usize,
-                    );
-                    k_2 += 1;
-                }
-            }
-        }
-        drop(_h_buf);
-        1i32
     }
 }
 
-pub(super) fn opj_dwt_decode_partial_97(
-    mut tilec: *mut opj_tcd_tilecomp_t,
-    mut numres: OPJ_UINT32,
-) -> OPJ_BOOL {
-    unsafe {
-        let mut h = opj_v8dwt_t {
-            wavelet: std::ptr::null_mut::<opj_v8_t>(),
-            dn: 0,
-            sn: 0,
-            cas: 0,
-            win_l_x0: 0,
-            win_l_x1: 0,
-            win_h_x0: 0,
-            win_h_x1: 0,
-        };
-        let mut v = opj_v8dwt_t {
-            wavelet: std::ptr::null_mut::<opj_v8_t>(),
-            dn: 0,
-            sn: 0,
-            cas: 0,
-            win_l_x0: 0,
-            win_l_x1: 0,
-            win_h_x0: 0,
-            win_h_x1: 0,
-        };
-        let mut resno: OPJ_UINT32 = 0;
-        /* This value matches the maximum left/right extension given in tables */
-        /* F.2 and F.3 of the standard. Note: in opj_tcd_is_subband_area_of_interest() */
-        /* we currently use 3. */
-        let filter_width = 4u32; /* width of the resolution level computed */
-        let mut tr = (*tilec).resolutions; /* height of the resolution level computed */
-        let mut tr_max: *mut opj_tcd_resolution_t = &mut *(*tilec)
-            .resolutions
-            .offset(numres.wrapping_sub(1u32) as isize)
-            as *mut opj_tcd_resolution_t;
-        let mut rw = ((*tr).x1 - (*tr).x0) as OPJ_UINT32;
-        let mut rh = ((*tr).y1 - (*tr).y0) as OPJ_UINT32;
-        let mut l_data_size: OPJ_SIZE_T = 0;
-        /* Compute the intersection of the area of interest, expressed in tile coordinates */
-        /* with the tile coordinates */
-        let mut win_tcx0 = (*tilec).win_x0;
-        let mut win_tcy0 = (*tilec).win_y0;
-        let mut win_tcx1 = (*tilec).win_x1;
-        let mut win_tcy1 = (*tilec).win_y1;
-        if (*tr_max).x0 == (*tr_max).x1 || (*tr_max).y0 == (*tr_max).y1 {
-            return 1i32;
-        }
-        let tmp_view = DwtTileCompView {
-            x0: (*tilec).x0 as u32,
-            y0: (*tilec).y0 as u32,
-            x1: (*tilec).x1 as u32,
-            y1: (*tilec).y1 as u32,
-            win_x0: (*tilec).win_x0,
-            win_y0: (*tilec).win_y0,
-            win_x1: (*tilec).win_x1,
-            win_y1: (*tilec).win_y1,
-            num_resolutions: numres,
-            resolutions: std::slice::from_raw_parts((*tilec).resolutions, numres as usize),
-            data: DwtCompData::Empty,
-        };
-        let mut sa = if let Some(sa) = dwt_init_sparse_array(&tmp_view, numres) {
-            sa
-        } else {
-            return 0i32;
-        };
-        if numres == 1u32 {
-            let ret = sparse_array_read(
-                &sa,
-                (*tr_max).win_x0.wrapping_sub((*tr_max).x0 as OPJ_UINT32),
-                (*tr_max).win_y0.wrapping_sub((*tr_max).y0 as OPJ_UINT32),
-                (*tr_max).win_x1.wrapping_sub((*tr_max).x0 as OPJ_UINT32),
-                (*tr_max).win_y1.wrapping_sub((*tr_max).y0 as OPJ_UINT32),
-                (*tilec).data_win,
-                1 as OPJ_UINT32,
-                (*tr_max).win_x1.wrapping_sub((*tr_max).win_x0),
-                true,
-            );
-            assert!(ret);
-            return 1i32;
-        }
-        l_data_size = opj_dwt_max_resolution(tr, numres) as OPJ_SIZE_T;
-        /* overflow check */
-        if l_data_size > (usize::MAX).wrapping_div(core::mem::size_of::<opj_v8_t>()) {
-            /* FIXME event manager error callback */
-            return 0i32;
-        }
-        let _h_buf = match AlignedVec::<opj_v8_t>::new(l_data_size, 16) {
-            Some(b) => b,
-            None => return 0i32,
-        };
-        h.wavelet = _h_buf.as_mut_ptr();
-        v.wavelet = h.wavelet;
-        resno = 1 as OPJ_UINT32;
-        while resno < numres {
-            let mut j: OPJ_UINT32 = 0;
-            /* Window of interest subband-based coordinates */
-            let mut win_ll_x0: OPJ_UINT32 = 0;
-            let mut win_ll_y0: OPJ_UINT32 = 0;
-            let mut win_ll_x1: OPJ_UINT32 = 0;
-            let mut win_ll_y1: OPJ_UINT32 = 0;
-            let mut win_hl_x0: OPJ_UINT32 = 0;
-            let mut win_hl_x1: OPJ_UINT32 = 0;
-            let mut win_lh_y0: OPJ_UINT32 = 0;
-            let mut win_lh_y1: OPJ_UINT32 = 0;
-            /* Window of interest tile-resolution-based coordinates */
-            let mut win_tr_x0: OPJ_UINT32 = 0;
-            let mut win_tr_x1: OPJ_UINT32 = 0;
-            let mut win_tr_y0: OPJ_UINT32 = 0;
-            let mut win_tr_y1: OPJ_UINT32 = 0;
-            /* Tile-resolution subband-based coordinates */
-            let mut tr_ll_x0: OPJ_UINT32 = 0;
-            let mut tr_ll_y0: OPJ_UINT32 = 0;
-            let mut tr_hl_x0: OPJ_UINT32 = 0;
-            let mut tr_lh_y0: OPJ_UINT32 = 0;
-            tr = tr.offset(1);
-            h.sn = rw as OPJ_INT32;
-            v.sn = rh as OPJ_INT32;
-            rw = ((*tr).x1 - (*tr).x0) as OPJ_UINT32;
-            rh = ((*tr).y1 - (*tr).y0) as OPJ_UINT32;
-            h.dn = rw.wrapping_sub(h.sn as OPJ_UINT32) as OPJ_INT32;
-            h.cas = (*tr).x0 % 2i32;
-            v.dn = rh.wrapping_sub(v.sn as OPJ_UINT32) as OPJ_INT32;
-            v.cas = (*tr).y0 % 2i32;
-            /* Get the subband coordinates for the window of interest */
-            /* LL band */
-            let (mut win_ll_x0, mut win_ll_y0, mut win_ll_x1, mut win_ll_y1) = dwt_band_coordinates(
-                (*tilec).numresolutions,
-                resno,
-                0,
-                win_tcx0,
-                win_tcy0,
-                win_tcx1,
-                win_tcy1,
-            );
-            /* HL band */
-            let (mut win_hl_x0, _win_hl_y0, mut win_hl_x1, _win_hl_y1) = dwt_band_coordinates(
-                (*tilec).numresolutions,
-                resno,
+fn scatter_col_block_from_packed(
+    dwt: &mut V8DwtBufMut<'_>,
+    dst: &mut [f32],
+    width: usize,
+    rh: usize,
+    cols: usize,
+) {
+    for y in 0..rh {
+        let group = dwt.group_mut(y);
+        dst[y * width..y * width + cols].copy_from_slice(&group[..cols]);
+    }
+}
+
+#[derive(Copy, Clone)]
+struct BandWindow1D97 {
+    low0: u32,
+    low1: u32,
+    high0: u32,
+    high1: u32,
+}
+
+#[derive(Copy, Clone)]
+struct PartialWindows97 {
+    x: BandWindow1D97,
+    y: BandWindow1D97,
+    tr_x0: u32,
+    tr_x1: u32,
+    tr_y0: u32,
+    tr_y1: u32,
+}
+
+fn read_final_window_from_sparse_array_f32(
+    sa: &SparseArray,
+    tr_max: &opj_tcd_resolution_t,
+    data_win: *mut OPJ_INT32,
+) {
+    let ret = sparse_array_read(
+        sa,
+        tr_max.win_x0.wrapping_sub(tr_max.x0 as u32),
+        tr_max.win_y0.wrapping_sub(tr_max.y0 as u32),
+        tr_max.win_x1.wrapping_sub(tr_max.x0 as u32),
+        tr_max.win_y1.wrapping_sub(tr_max.y0 as u32),
+        data_win,
+        1,
+        tr_max.win_x1.wrapping_sub(tr_max.win_x0),
+        true,
+    );
+    assert!(ret);
+}
+
+fn compute_partial_windows_97(
+    num_resolutions: u32,
+    resno: u32,
+    tr: &opj_tcd_resolution_t,
+    filter_width: u32,
+    win_tcx0: u32,
+    win_tcy0: u32,
+    win_tcx1: u32,
+    win_tcy1: u32,
+    rw: u32,
+    rh: u32,
+    h_sn: u32,
+    h_dn: u32,
+    h_cas: i32,
+    v_sn: u32,
+    v_dn: u32,
+    v_cas: i32,
+) -> PartialWindows97 {
+    let (mut win_ll_x0, mut win_ll_y0, mut win_ll_x1, mut win_ll_y1) = dwt_band_coordinates(
+        num_resolutions,
+        resno,
+        0,
+        win_tcx0,
+        win_tcy0,
+        win_tcx1,
+        win_tcy1,
+    );
+    let (mut win_hl_x0, _, mut win_hl_x1, _) = dwt_band_coordinates(
+        num_resolutions,
+        resno,
+        1,
+        win_tcx0,
+        win_tcy0,
+        win_tcx1,
+        win_tcy1,
+    );
+    let (_, mut win_lh_y0, _, mut win_lh_y1) = dwt_band_coordinates(
+        num_resolutions,
+        resno,
+        2,
+        win_tcx0,
+        win_tcy0,
+        win_tcx1,
+        win_tcy1,
+    );
+
+    let tr_ll_x0 = tr.bands[1].x0 as u32;
+    let tr_ll_y0 = tr.bands[0].y0 as u32;
+    let tr_hl_x0 = tr.bands[0].x0 as u32;
+    let tr_lh_y0 = tr.bands[1].y0 as u32;
+
+    win_ll_x0 = opj_uint_subs(win_ll_x0, tr_ll_x0);
+    win_ll_y0 = opj_uint_subs(win_ll_y0, tr_ll_y0);
+    win_ll_x1 = opj_uint_subs(win_ll_x1, tr_ll_x0);
+    win_ll_y1 = opj_uint_subs(win_ll_y1, tr_ll_y0);
+    win_hl_x0 = opj_uint_subs(win_hl_x0, tr_hl_x0);
+    win_hl_x1 = opj_uint_subs(win_hl_x1, tr_hl_x0);
+    win_lh_y0 = opj_uint_subs(win_lh_y0, tr_lh_y0);
+    win_lh_y1 = opj_uint_subs(win_lh_y1, tr_lh_y0);
+
+    dwt_segment_grow(filter_width, h_sn, &mut win_ll_x0, &mut win_ll_x1);
+    dwt_segment_grow(filter_width, h_dn, &mut win_hl_x0, &mut win_hl_x1);
+    dwt_segment_grow(filter_width, v_sn, &mut win_ll_y0, &mut win_ll_y1);
+    dwt_segment_grow(filter_width, v_dn, &mut win_lh_y0, &mut win_lh_y1);
+
+    let (tr_x0, tr_x1) = if h_cas == 0 {
+        (
+            opj_uint_min(2 * win_ll_x0, 2 * win_hl_x0 + 1),
+            opj_uint_min(opj_uint_max(2 * win_ll_x1, 2 * win_hl_x1 + 1), rw),
+        )
+    } else {
+        (
+            opj_uint_min(2 * win_hl_x0, 2 * win_ll_x0 + 1),
+            opj_uint_min(opj_uint_max(2 * win_hl_x1, 2 * win_ll_x1 + 1), rw),
+        )
+    };
+    let (tr_y0, tr_y1) = if v_cas == 0 {
+        (
+            opj_uint_min(2 * win_ll_y0, 2 * win_lh_y0 + 1),
+            opj_uint_min(opj_uint_max(2 * win_ll_y1, 2 * win_lh_y1 + 1), rh),
+        )
+    } else {
+        (
+            opj_uint_min(2 * win_lh_y0, 2 * win_ll_y0 + 1),
+            opj_uint_min(opj_uint_max(2 * win_lh_y1, 2 * win_ll_y1 + 1), rh),
+        )
+    };
+
+    PartialWindows97 {
+        x: BandWindow1D97 {
+            low0: win_ll_x0,
+            low1: win_ll_x1,
+            high0: win_hl_x0,
+            high1: win_hl_x1,
+        },
+        y: BandWindow1D97 {
+            low0: win_ll_y0,
+            low1: win_ll_y1,
+            high0: win_lh_y0,
+            high1: win_lh_y1,
+        },
+        tr_x0,
+        tr_x1,
+        tr_y0,
+        tr_y1,
+    }
+}
+
+fn horizontal_partial_row_overlaps(block_y: u32, rows: u32, windows: &PartialWindows97, v_sn: u32) -> bool {
+    let block_end = block_y + rows;
+    (block_end > windows.y.low0 && block_y < windows.y.low1)
+        || (block_end > windows.y.high0 + v_sn && block_y < windows.y.high1 + v_sn)
+}
+
+fn decode_horizontal_partial_band(
+    sa: &mut SparseArray,
+    dwt: &mut V8DwtBufMut<'_>,
+    rh: u32,
+    v_sn: u32,
+    windows: &PartialWindows97,
+) -> bool {
+    let mut j = 0;
+    while j < rh {
+        let rows = NB_ELTS_V8.min(rh - j);
+        if horizontal_partial_row_overlaps(j, rows, windows, v_sn) {
+            v8dwt_interleave_partial_h(dwt, sa, j, rows);
+            v8dwt_decode(dwt);
+            let block_end = j + rows;
+            if !sparse_array_write(
+                sa,
+                windows.tr_x0,
+                j,
+                windows.tr_x1,
+                block_end,
+                dwt.sample_ptr(windows.tr_x0),
+                NB_ELTS_V8,
                 1,
-                win_tcx0,
-                win_tcy0,
-                win_tcx1,
-                win_tcy1,
-            );
-            /* LH band */
-            let (_win_lh_x0, mut win_lh_y0, _win_lh_x1, mut win_lh_y1) = dwt_band_coordinates(
-                (*tilec).numresolutions,
-                resno,
-                2,
-                win_tcx0,
-                win_tcy0,
-                win_tcx1,
-                win_tcy1,
-            );
-            /* Beware: band index for non-LL0 resolution are 0=HL, 1=LH and 2=HH */
-            tr_ll_x0 = (*tr).bands[1_usize].x0 as OPJ_UINT32;
-            tr_ll_y0 = (*tr).bands[0_usize].y0 as OPJ_UINT32;
-            tr_hl_x0 = (*tr).bands[0_usize].x0 as OPJ_UINT32;
-            tr_lh_y0 = (*tr).bands[1_usize].y0 as OPJ_UINT32;
-            /* Subtract the origin of the bands for this tile, to the subwindow */
-            /* of interest band coordinates, so as to get them relative to the */
-            /* tile */
-            win_ll_x0 = opj_uint_subs(win_ll_x0, tr_ll_x0);
-            win_ll_y0 = opj_uint_subs(win_ll_y0, tr_ll_y0);
-            win_ll_x1 = opj_uint_subs(win_ll_x1, tr_ll_x0);
-            win_ll_y1 = opj_uint_subs(win_ll_y1, tr_ll_y0);
-            win_hl_x0 = opj_uint_subs(win_hl_x0, tr_hl_x0);
-            win_hl_x1 = opj_uint_subs(win_hl_x1, tr_hl_x0);
-            win_lh_y0 = opj_uint_subs(win_lh_y0, tr_lh_y0);
-            win_lh_y1 = opj_uint_subs(win_lh_y1, tr_lh_y0);
-            dwt_segment_grow(
-                filter_width,
-                h.sn as OPJ_UINT32,
-                &mut win_ll_x0,
-                &mut win_ll_x1,
-            );
-            dwt_segment_grow(
-                filter_width,
-                h.dn as OPJ_UINT32,
-                &mut win_hl_x0,
-                &mut win_hl_x1,
-            );
-            dwt_segment_grow(
-                filter_width,
-                v.sn as OPJ_UINT32,
-                &mut win_ll_y0,
-                &mut win_ll_y1,
-            );
-            dwt_segment_grow(
-                filter_width,
-                v.dn as OPJ_UINT32,
-                &mut win_lh_y0,
-                &mut win_lh_y1,
-            );
-            /* Compute the tile-resolution-based coordinates for the window of interest */
-            if h.cas == 0i32 {
-                win_tr_x0 = opj_uint_min(
-                    (2u32).wrapping_mul(win_ll_x0),
-                    (2u32).wrapping_mul(win_hl_x0).wrapping_add(1u32),
-                );
-                win_tr_x1 = opj_uint_min(
-                    opj_uint_max(
-                        (2u32).wrapping_mul(win_ll_x1),
-                        (2u32).wrapping_mul(win_hl_x1).wrapping_add(1u32),
-                    ),
-                    rw,
-                )
-            } else {
-                win_tr_x0 = opj_uint_min(
-                    (2u32).wrapping_mul(win_hl_x0),
-                    (2u32).wrapping_mul(win_ll_x0).wrapping_add(1u32),
-                );
-                win_tr_x1 = opj_uint_min(
-                    opj_uint_max(
-                        (2u32).wrapping_mul(win_hl_x1),
-                        (2u32).wrapping_mul(win_ll_x1).wrapping_add(1u32),
-                    ),
-                    rw,
-                )
+                true,
+            ) {
+                return false;
             }
-            if v.cas == 0i32 {
-                win_tr_y0 = opj_uint_min(
-                    (2u32).wrapping_mul(win_ll_y0),
-                    (2u32).wrapping_mul(win_lh_y0).wrapping_add(1u32),
-                );
-                win_tr_y1 = opj_uint_min(
-                    opj_uint_max(
-                        (2u32).wrapping_mul(win_ll_y1),
-                        (2u32).wrapping_mul(win_lh_y1).wrapping_add(1u32),
-                    ),
-                    rh,
-                )
-            } else {
-                win_tr_y0 = opj_uint_min(
-                    (2u32).wrapping_mul(win_lh_y0),
-                    (2u32).wrapping_mul(win_ll_y0).wrapping_add(1u32),
-                );
-                win_tr_y1 = opj_uint_min(
-                    opj_uint_max(
-                        (2u32).wrapping_mul(win_lh_y1),
-                        (2u32).wrapping_mul(win_ll_y1).wrapping_add(1u32),
-                    ),
-                    rh,
-                )
-            }
-            h.win_l_x0 = win_ll_x0;
-            h.win_l_x1 = win_ll_x1;
-            h.win_h_x0 = win_hl_x0;
-            h.win_h_x1 = win_hl_x1;
-            j = 0 as OPJ_UINT32;
-            while j + (NB_ELTS_V8 - 1) < rh {
-                if j + (NB_ELTS_V8 - 1) >= win_ll_y0 && j < win_ll_y1
-                    || j + (NB_ELTS_V8 - 1) >= win_lh_y0.wrapping_add(v.sn as OPJ_UINT32)
-                        && j < win_lh_y1.wrapping_add(v.sn as OPJ_UINT32)
-                {
-                    opj_v8dwt_interleave_partial_h(
-                        &h,
-                        &sa,
-                        j,
-                        opj_uint_min(NB_ELTS_V8, rh.wrapping_sub(j)),
-                    );
-                    opj_v8dwt_decode(&h);
-                    if !sparse_array_write(
-                        &mut sa,
-                        win_tr_x0,
-                        j,
-                        win_tr_x1,
-                        j.wrapping_add(8u32),
-                        &mut *(*h.wavelet.offset(win_tr_x0 as isize))
-                            .f
-                            .as_mut_ptr()
-                            .offset(0) as *mut OPJ_FLOAT32
-                            as *mut OPJ_INT32,
-                        NB_ELTS_V8,
-                        1 as OPJ_UINT32,
-                        true,
-                    ) {
-                        /* FIXME event manager error callback */
-                        drop(_h_buf);
-                        return 0i32;
-                    }
-                }
-                j += NB_ELTS_V8;
-            }
-            if j < rh
-                && (j + (NB_ELTS_V8 - 1) >= win_ll_y0 && j < win_ll_y1
-                    || j + (NB_ELTS_V8 - 1) >= win_lh_y0.wrapping_add(v.sn as OPJ_UINT32)
-                        && j < win_lh_y1.wrapping_add(v.sn as OPJ_UINT32))
-            {
-                opj_v8dwt_interleave_partial_h(&h, &sa, j, rh.wrapping_sub(j));
-                opj_v8dwt_decode(&h);
-                if !sparse_array_write(
-                    &mut sa,
-                    win_tr_x0,
-                    j,
-                    win_tr_x1,
-                    rh,
-                    &mut *(*h.wavelet.offset(win_tr_x0 as isize))
-                        .f
-                        .as_mut_ptr()
-                        .offset(0) as *mut OPJ_FLOAT32 as *mut OPJ_INT32,
-                    NB_ELTS_V8,
-                    1 as OPJ_UINT32,
-                    true,
-                ) {
-                    /* FIXME event manager error callback */
-                    drop(_h_buf);
-                    return 0i32;
-                }
-            }
-            v.win_l_x0 = win_ll_y0;
-            v.win_l_x1 = win_ll_y1;
-            v.win_h_x0 = win_lh_y0;
-            v.win_h_x1 = win_lh_y1;
-            j = win_tr_x0;
-            while j < win_tr_x1 {
-                let mut nb_elts = opj_uint_min(NB_ELTS_V8, win_tr_x1.wrapping_sub(j));
-                opj_v8dwt_interleave_partial_v(&v, &sa, j, nb_elts);
-                opj_v8dwt_decode(&v);
-                if !sparse_array_write(
-                    &mut sa,
-                    j,
-                    win_tr_y0,
-                    j.wrapping_add(nb_elts),
-                    win_tr_y1,
-                    &mut *(*h.wavelet.offset(win_tr_y0 as isize))
-                        .f
-                        .as_mut_ptr()
-                        .offset(0) as *mut OPJ_FLOAT32 as *mut OPJ_INT32,
-                    1 as OPJ_UINT32,
-                    NB_ELTS_V8,
-                    true,
-                ) {
-                    /* FIXME event manager error callback */
-                    drop(_h_buf);
-                    return 0i32;
-                }
-                j += NB_ELTS_V8;
-            }
-            resno += 1;
         }
-        let ret_0 = sparse_array_read(
-            &sa,
-            (*tr_max).win_x0.wrapping_sub((*tr_max).x0 as OPJ_UINT32),
-            (*tr_max).win_y0.wrapping_sub((*tr_max).y0 as OPJ_UINT32),
-            (*tr_max).win_x1.wrapping_sub((*tr_max).x0 as OPJ_UINT32),
-            (*tr_max).win_y1.wrapping_sub((*tr_max).y0 as OPJ_UINT32),
-            (*tilec).data_win,
-            1 as OPJ_UINT32,
-            (*tr_max).win_x1.wrapping_sub((*tr_max).win_x0),
-            true,
-        );
-        assert!(ret_0);
-        drop(_h_buf);
-        1i32
+        j += NB_ELTS_V8;
     }
+    true
+}
+
+fn decode_vertical_partial_band(
+    sa: &mut SparseArray,
+    dwt: &mut V8DwtBufMut<'_>,
+    windows: &PartialWindows97,
+) -> bool {
+    let mut j = windows.tr_x0;
+    while j < windows.tr_x1 {
+        let cols = NB_ELTS_V8.min(windows.tr_x1 - j);
+        v8dwt_interleave_partial_v(dwt, sa, j, cols);
+        v8dwt_decode(dwt);
+        if !sparse_array_write(
+            sa,
+            j,
+            windows.tr_y0,
+            j + cols,
+            windows.tr_y1,
+            dwt.sample_ptr(windows.tr_y0),
+            1,
+            NB_ELTS_V8,
+            true,
+        ) {
+            return false;
+        }
+        j += NB_ELTS_V8;
+    }
+    true
+}
+
+pub(super) fn opj_dwt_decode_tile_97(mut tile: DwtDecodeF32View<'_>, numres: u32) -> bool {
+    if numres <= 1 {
+        return true;
+    }
+
+    let resolutions = tile.tile.resolutions;
+    let mut rw = (resolutions[0].x1 - resolutions[0].x0) as usize;
+    let mut rh = (resolutions[0].y1 - resolutions[0].y0) as usize;
+    let max_res = tile.tile.max_resolution();
+    let stride = (max_res.x1 - max_res.x0) as usize;
+    let max_len = dwt_max_resolution_slice(resolutions) as usize;
+    let scratch_groups = match V8DwtBufMut::scratch_groups(max_len) {
+        Some(groups) => groups,
+        None => return false,
+    };
+    let mut scratch = match AlignedVec::<opj_v8_t>::new(scratch_groups, 16) {
+        Some(buf) => buf,
+        None => return false,
+    };
+
+    for resolution in resolutions.iter().skip(1) {
+        let h_sn = rw as i32;
+        let v_sn = rh as i32;
+        rw = (resolution.x1 - resolution.x0) as usize;
+        rh = (resolution.y1 - resolution.y0) as usize;
+        let h_dn = rw as i32 - h_sn;
+        let v_dn = rh as i32 - v_sn;
+
+        {
+            let mut h = V8DwtBufMut::new(scratch.as_mut_slice(), h_sn, h_dn, resolution.x0 % 2)
+                .with_windows(0, h_sn as u32, 0, h_dn as u32);
+            let mut j = 0usize;
+            while j < rh {
+                let rows = (NB_ELTS_V8 as usize).min(rh - j);
+                let row_start = j * stride;
+                v8dwt_interleave_h(&mut h, &tile.data[row_start..], stride, rows);
+                v8dwt_decode(&mut h);
+                scatter_row_block_from_packed(&mut h, &mut tile.data[row_start..], stride, rw, rows);
+                j += NB_ELTS_V8 as usize;
+            }
+        }
+
+        {
+            let mut v = V8DwtBufMut::new(scratch.as_mut_slice(), v_sn, v_dn, resolution.y0 % 2)
+                .with_windows(0, v_sn as u32, 0, v_dn as u32);
+            let mut j = 0usize;
+            while j < rw {
+                let cols = (NB_ELTS_V8 as usize).min(rw - j);
+                v8dwt_interleave_v(&mut v, &tile.data[j..], stride, cols);
+                v8dwt_decode(&mut v);
+                scatter_col_block_from_packed(&mut v, &mut tile.data[j..], stride, rh, cols);
+                j += NB_ELTS_V8 as usize;
+            }
+        }
+    }
+
+    true
+}
+
+pub(super) fn opj_dwt_decode_partial_97(tile: DwtDecodeF32View<'_>, numres: u32) -> bool {
+    let resolutions = tile.tile.resolutions;
+    if numres == 0 || resolutions.is_empty() {
+        return false;
+    }
+
+    let tr_max = &resolutions[numres as usize - 1];
+    if tr_max.x0 == tr_max.x1 || tr_max.y0 == tr_max.y1 {
+        return true;
+    }
+
+    let mut sa = match dwt_init_sparse_array(&tile.tile, numres) {
+        Some(sa) => sa,
+        None => return false,
+    };
+
+    if numres == 1 {
+        read_final_window_from_sparse_array_f32(&sa, tr_max, tile.data_win);
+        return true;
+    }
+
+    let max_len = dwt_max_resolution_slice(resolutions) as usize;
+    let scratch_groups = match V8DwtBufMut::scratch_groups(max_len) {
+        Some(groups) => groups,
+        None => return false,
+    };
+    let mut scratch = match AlignedVec::<opj_v8_t>::new(scratch_groups, 16) {
+        Some(buf) => buf,
+        None => return false,
+    };
+
+    let filter_width = 4u32;
+    let mut rw = (resolutions[0].x1 - resolutions[0].x0) as u32;
+    let mut rh = (resolutions[0].y1 - resolutions[0].y0) as u32;
+
+    for (resno, resolution) in resolutions.iter().enumerate().skip(1).take(numres as usize - 1) {
+        let h_sn = rw;
+        let v_sn = rh;
+        rw = (resolution.x1 - resolution.x0) as u32;
+        rh = (resolution.y1 - resolution.y0) as u32;
+        let h_dn = rw - h_sn;
+        let v_dn = rh - v_sn;
+        let windows = compute_partial_windows_97(
+            tile.tile.num_resolutions,
+            resno as u32,
+            resolution,
+            filter_width,
+            tile.tile.win_x0,
+            tile.tile.win_y0,
+            tile.tile.win_x1,
+            tile.tile.win_y1,
+            rw,
+            rh,
+            h_sn,
+            h_dn,
+            resolution.x0 % 2,
+            v_sn,
+            v_dn,
+            resolution.y0 % 2,
+        );
+
+        {
+            let mut h = V8DwtBufMut::new(
+                scratch.as_mut_slice(),
+                h_sn as i32,
+                h_dn as i32,
+                resolution.x0 % 2,
+            )
+            .with_windows(
+                windows.x.low0,
+                windows.x.low1,
+                windows.x.high0,
+                windows.x.high1,
+            );
+            if !decode_horizontal_partial_band(&mut sa, &mut h, rh, v_sn, &windows) {
+                return false;
+            }
+        }
+
+        {
+            let mut v = V8DwtBufMut::new(
+                scratch.as_mut_slice(),
+                v_sn as i32,
+                v_dn as i32,
+                resolution.y0 % 2,
+            )
+            .with_windows(
+                windows.y.low0,
+                windows.y.low1,
+                windows.y.high0,
+                windows.y.high1,
+            );
+            if !decode_vertical_partial_band(&mut sa, &mut v, &windows) {
+                return false;
+            }
+        }
+    }
+
+    read_final_window_from_sparse_array_f32(&sa, tr_max, tile.data_win);
+    true
 }

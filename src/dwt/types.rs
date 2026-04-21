@@ -451,10 +451,13 @@ pub struct DwtDecodeI32View<'a> {
     pub data_win: *mut OPJ_INT32,
 }
 
-/// View for 9-7 real DWT decode — transitional: wraps raw pointer during refactor
+/// View for 9-7 real DWT decode
 pub struct DwtDecodeF32View<'a> {
-    pub(super) tilec: *mut opj_tcd_tilecomp_t,
-    _marker: core::marker::PhantomData<&'a mut opj_tcd_tilecomp_t>,
+    pub tile: DwtTileCompView<'a>,
+    /// Full tile data (whole-tile decode writes here)
+    pub data: &'a mut [f32],
+    /// Windowed output pointer (partial-decode writes here)
+    pub data_win: *mut OPJ_INT32,
 }
 
 /* From table F.4 from the standard */
@@ -605,11 +608,27 @@ pub(crate) unsafe fn make_dwt_decode_i32_view<'a>(
 /// Constructor for 9-7 real DWT decode view (transitional: wraps raw pointer)
 pub(crate) unsafe fn make_dwt_decode_f32_view<'a>(
     tilec: *mut opj_tcd_tilecomp_t,
-    _numres: u32,
+    numres: u32,
 ) -> DwtDecodeF32View<'a> {
+    let tile = DwtTileCompView {
+        x0: (*tilec).x0 as u32,
+        y0: (*tilec).y0 as u32,
+        x1: (*tilec).x1 as u32,
+        y1: (*tilec).y1 as u32,
+        win_x0: (*tilec).win_x0,
+        win_y0: (*tilec).win_y0,
+        win_x1: (*tilec).win_x1,
+        win_y1: (*tilec).win_y1,
+        num_resolutions: numres,
+        resolutions: std::slice::from_raw_parts((*tilec).resolutions, numres as usize),
+        data: DwtCompData::Empty,
+    };
+    let max_res = tile.max_resolution();
+    let data_len = ((max_res.x1 - max_res.x0) as usize) * ((max_res.y1 - max_res.y0) as usize);
     DwtDecodeF32View {
-        tilec,
-        _marker: core::marker::PhantomData,
+        tile,
+        data: std::slice::from_raw_parts_mut((*tilec).data as *mut f32, data_len),
+        data_win: (*tilec).data_win,
     }
 }
 
