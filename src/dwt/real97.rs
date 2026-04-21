@@ -585,7 +585,7 @@ struct PartialWindows97 {
 fn read_final_window_from_sparse_array_f32(
     sa: &SparseArray,
     tr_max: &opj_tcd_resolution_t,
-    data_win: *mut i32,
+    data_win: &mut [i32],
 ) {
     let ret = sparse_array_read(
         sa,
@@ -593,7 +593,7 @@ fn read_final_window_from_sparse_array_f32(
         tr_max.win_y0.wrapping_sub(tr_max.y0 as u32),
         tr_max.win_x1.wrapping_sub(tr_max.x0 as u32),
         tr_max.win_y1.wrapping_sub(tr_max.y0 as u32),
-        data_win,
+        data_win.as_mut_ptr(),
         1,
         tr_max.win_x1.wrapping_sub(tr_max.win_x0),
         true,

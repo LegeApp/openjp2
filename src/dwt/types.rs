@@ -369,8 +369,8 @@ pub struct DwtDecodeI32View<'a> {
     pub tile: DwtTileCompView<'a>,
     /// Full tile data (whole-tile decode writes here)
     pub data: &'a mut [i32],
-    /// Windowed output pointer (partial-decode writes here)
-    pub data_win: *mut i32,
+    /// Windowed output buffer (partial-decode writes here)
+    pub data_win: &'a mut [i32],
 }
 
 /// View for 9-7 real DWT decode
@@ -378,8 +378,8 @@ pub struct DwtDecodeF32View<'a> {
     pub tile: DwtTileCompView<'a>,
     /// Full tile data (whole-tile decode writes here)
     pub data: &'a mut [f32],
-    /// Windowed output pointer (partial-decode writes here)
-    pub data_win: *mut i32,
+    /// Windowed output buffer (partial-decode writes here)
+    pub data_win: &'a mut [i32],
 }
 
 /* From table F.4 from the standard */
@@ -455,6 +455,16 @@ pub(crate) fn make_dwt_encode_f32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t) ->
 pub(crate) fn make_dwt_decode_i32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t, numres: u32) -> DwtDecodeI32View<'a> {
     let w = (tilec.x1 - tilec.x0) as usize;
     let h = (tilec.y1 - tilec.y0) as usize;
+    let resolutions = unsafe { std::slice::from_raw_parts(tilec.resolutions, numres as usize) };
+    let tr_max = &resolutions[numres as usize - 1];
+    let win_w = tr_max.win_x1.wrapping_sub(tr_max.win_x0) as usize;
+    let win_h = tr_max.win_y1.wrapping_sub(tr_max.win_y0) as usize;
+    let win_len = win_w.saturating_mul(win_h);
+    let data_win = if tilec.data_win.is_null() || win_len == 0 {
+        &mut []
+    } else {
+        unsafe { std::slice::from_raw_parts_mut(tilec.data_win, win_len) }
+    };
     DwtDecodeI32View {
         tile: DwtTileCompView {
             x0: tilec.x0 as u32,
@@ -466,15 +476,16 @@ pub(crate) fn make_dwt_decode_i32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t, nu
             win_x1: tilec.win_x1,
             win_y1: tilec.win_y1,
             num_resolutions: numres,
-            resolutions: unsafe { std::slice::from_raw_parts(tilec.resolutions, numres as usize) },
+            resolutions,
         },
         data: unsafe { std::slice::from_raw_parts_mut(tilec.data as *mut i32, w * h) },
-        data_win: tilec.data_win,
+        data_win,
     }
 }
 
 /// Constructor for 9-7 real DWT decode view
 pub(crate) fn make_dwt_decode_f32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t, numres: u32) -> DwtDecodeF32View<'a> {
+    let resolutions = unsafe { std::slice::from_raw_parts(tilec.resolutions, numres as usize) };
     let tile = DwtTileCompView {
         x0: tilec.x0 as u32,
         y0: tilec.y0 as u32,
@@ -485,13 +496,20 @@ pub(crate) fn make_dwt_decode_f32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t, nu
         win_x1: tilec.win_x1,
         win_y1: tilec.win_y1,
         num_resolutions: numres,
-        resolutions: unsafe { std::slice::from_raw_parts(tilec.resolutions, numres as usize) },
+        resolutions,
     };
     let max_res = tile.max_resolution();
     let data_len = ((max_res.x1 - max_res.x0) as usize) * ((max_res.y1 - max_res.y0) as usize);
+    let win_len = (max_res.win_x1.wrapping_sub(max_res.win_x0) as usize)
+        .saturating_mul(max_res.win_y1.wrapping_sub(max_res.win_y0) as usize);
+    let data_win = if tilec.data_win.is_null() || win_len == 0 {
+        &mut []
+    } else {
+        unsafe { std::slice::from_raw_parts_mut(tilec.data_win, win_len) }
+    };
     DwtDecodeF32View {
         tile,
         data: unsafe { std::slice::from_raw_parts_mut(tilec.data as *mut f32, data_len) },
-        data_win: tilec.data_win,
+        data_win,
     }
 }
