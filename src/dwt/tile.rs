@@ -6,149 +6,94 @@ use super::types::*;
 use crate::malloc::*;
 use crate::openjpeg::*;
 
-/// Core encode procedure using enum dispatch instead of function pointers
-pub(super) fn dwt_encode_procedure(
-    tile: DwtTileCompView<'_>,
-    mut tilec: *mut opj_tcd_tilecomp_t,
-    transform: DwtTransform,
-) -> bool {
-    unsafe {
-        let w = (tile.x1 - tile.x0) as usize;
-        let h = (tile.y1 - tile.y0) as usize;
-        let l = tile.num_resolutions as isize - 1;
-        let resolutions = tile.resolutions;
-        let l_count = dwt_max_resolution_slice(resolutions) as usize;
-        /* overflow check */
-        if l_count
-            > (usize::MAX).wrapping_div(NB_ELTS_V8 as usize * core::mem::size_of::<i32>())
-        {
-            /* FIXME event manager error callback */
-            return false;
-        }
-        let l_elems = l_count * NB_ELTS_V8 as usize;
-        match transform {
-            DwtTransform::Integer53 => {
-                let mut tile = tile_i32_view(tilec, tile.num_resolutions, w * h);
-                let tiledp = tile.data.as_mut_ptr();
-                let _bj_buf = AlignedVec::<i32>::new(l_elems, 32);
-                let bj = _bj_buf
-                    .as_ref()
-                    .map_or(std::ptr::null_mut(), |b| b.as_mut_ptr());
-                if l_elems != 0 && bj.is_null() {
-                    return false;
-                }
-
-                let mut i = l;
-                let mut l_cur_res = (*tilec).resolutions.offset(l);
-                let mut l_last_res = l_cur_res.offset(-1);
-                loop {
-                    let fresh50 = i;
-                    i -= 1;
-                    if fresh50 == 0 {
-                        break;
-                    }
-                    let rw = ((*l_cur_res).x1 - (*l_cur_res).x0) as usize;
-                    let rh = ((*l_cur_res).y1 - (*l_cur_res).y0) as usize;
-                    let cas_row = (*l_cur_res).x0 & 1i32;
-                    let cas_col = (*l_cur_res).y0 & 1i32;
-
-                    let tmp = std::slice::from_raw_parts_mut(bj, l_elems);
-
-                    let mut j = 0usize;
-                    while j < rw {
-                        let cols = (rw - j).min(NB_ELTS_V8 as usize);
-                        let array_len = (rh.saturating_sub(1))
-                            .checked_mul(w)
-                            .and_then(|base| base.checked_add(cols))
-                            .expect("integer vertical encode slice length overflow");
-                        let array = std::slice::from_raw_parts_mut(tiledp.add(j), array_len);
-                        encode_and_deinterleave_v_i32_safe(array, tmp, rh, cas_col == 0, w, cols);
-                        j += NB_ELTS_V8 as usize;
-                    }
-
-                    j = 0usize;
-                    while j < rh {
-                        let aj = tiledp.add(j * w);
-                        let row = std::slice::from_raw_parts_mut(aj, rw);
-                        encode_and_deinterleave_h_one_row_i32_safe(
-                            row,
-                            &mut tmp[..rw],
-                            cas_row == 0,
-                        );
-                        j += 1;
-                    }
-                    l_cur_res = l_last_res;
-                    l_last_res = l_last_res.offset(-1);
-                }
-            }
-            DwtTransform::Real97 => {
-                let mut tile = tile_f32_view(tilec, tile.num_resolutions, w * h);
-                let tiledp = tile.data.as_mut_ptr() as *mut OPJ_INT32;
-                let _bj_buf = AlignedVec::<OPJ_FLOAT32>::new(l_elems, 32);
-                let bj = _bj_buf
-                    .as_ref()
-                    .map_or(std::ptr::null_mut(), |b| b.as_mut_ptr());
-                if l_elems != 0 && bj.is_null() {
-                    return false;
-                }
-
-                let mut i = l;
-                let mut l_cur_res = (*tilec).resolutions.offset(l);
-                let mut l_last_res = l_cur_res.offset(-1);
-                loop {
-                    let fresh50 = i;
-                    i -= 1;
-                    if fresh50 == 0 {
-                        break;
-                    }
-                    let rw = ((*l_cur_res).x1 - (*l_cur_res).x0) as usize;
-                    let rh = ((*l_cur_res).y1 - (*l_cur_res).y0) as usize;
-                    let cas_row = (*l_cur_res).x0 & 1i32;
-                    let cas_col = (*l_cur_res).y0 & 1i32;
-
-                    let tmp = std::slice::from_raw_parts_mut(bj, l_elems);
-
-                    let mut j = 0usize;
-                    while j < rw {
-                        let cols = (rw - j).min(NB_ELTS_V8 as usize);
-                        let array_len = (rh.saturating_sub(1))
-                            .checked_mul(w)
-                            .and_then(|base| base.checked_add(cols))
-                            .expect("real vertical encode slice length overflow");
-                        let array = std::slice::from_raw_parts_mut(
-                            (tiledp as *mut OPJ_FLOAT32).add(j),
-                            array_len,
-                        );
-                        encode_and_deinterleave_v_real_safe(array, tmp, rh, cas_col == 0, w, cols);
-                        j += NB_ELTS_V8 as usize;
-                    }
-
-                    j = 0usize;
-                    while j < rh {
-                        let aj = tiledp.add(j * w);
-                        let row = std::slice::from_raw_parts_mut(aj as *mut OPJ_FLOAT32, rw);
-                        encode_and_deinterleave_h_one_row_real_safe(
-                            row,
-                            &mut tmp[..rw],
-                            rw,
-                            cas_row == 0,
-                        );
-                        j += 1;
-                    }
-                    l_cur_res = l_last_res;
-                    l_last_res = l_last_res.offset(-1);
-                }
-            }
-        }
-        true
+fn dwt_encode_i32(mut tile: DwtTileCompI32View<'_>) -> bool {
+    let w = (tile.tile.x1 - tile.tile.x0) as usize;
+    let l_count = dwt_max_resolution_slice(tile.tile.resolutions) as usize;
+    if l_count > usize::MAX.wrapping_div(NB_ELTS_V8 as usize * core::mem::size_of::<i32>()) {
+        return false;
     }
+    let l_elems = l_count * NB_ELTS_V8 as usize;
+    let mut scratch = match AlignedVec::<i32>::new(l_elems, 32) {
+        Some(buf) => buf,
+        None => return false,
+    };
+    let tmp = scratch.as_mut_slice();
+
+    for resolution in tile.tile.resolutions[1..].iter().rev() {
+        let rw = (resolution.x1 - resolution.x0) as usize;
+        let rh = (resolution.y1 - resolution.y0) as usize;
+        let cas_row = resolution.x0 & 1;
+        let cas_col = resolution.y0 & 1;
+
+        let mut j = 0usize;
+        while j < rw {
+            let cols = (rw - j).min(NB_ELTS_V8 as usize);
+            let array_len = (rh.saturating_sub(1))
+                .checked_mul(w)
+                .and_then(|base| base.checked_add(cols))
+                .expect("integer vertical encode slice length overflow");
+            let array = &mut tile.data[j..j + array_len];
+            encode_and_deinterleave_v_i32_safe(array, tmp, rh, cas_col == 0, w, cols);
+            j += NB_ELTS_V8 as usize;
+        }
+
+        j = 0usize;
+        while j < rh {
+            let row_start = j * w;
+            let row = &mut tile.data[row_start..row_start + rw];
+            encode_and_deinterleave_h_one_row_i32_safe(row, &mut tmp[..rw], cas_row == 0);
+            j += 1;
+        }
+    }
+
+    true
 }
 
-/* Forward 5-3 wavelet transform in 2-D. */
-/* </summary>                           */
+fn dwt_encode_f32(mut tile: DwtTileCompF32View<'_>) -> bool {
+    let w = (tile.tile.x1 - tile.tile.x0) as usize;
+    let l_count = dwt_max_resolution_slice(tile.tile.resolutions) as usize;
+    if l_count > usize::MAX.wrapping_div(NB_ELTS_V8 as usize * core::mem::size_of::<f32>()) {
+        return false;
+    }
+    let l_elems = l_count * NB_ELTS_V8 as usize;
+    let mut scratch = match AlignedVec::<f32>::new(l_elems, 32) {
+        Some(buf) => buf,
+        None => return false,
+    };
+    let tmp = scratch.as_mut_slice();
 
-pub(crate) fn dwt_encode(tile: DwtTileCompI32View<'_>, tilec: *mut opj_tcd_tilecomp_t) -> bool {
-    dwt_encode_procedure(tile.tile, tilec, DwtTransform::Integer53)
+    for resolution in tile.tile.resolutions[1..].iter().rev() {
+        let rw = (resolution.x1 - resolution.x0) as usize;
+        let rh = (resolution.y1 - resolution.y0) as usize;
+        let cas_row = resolution.x0 & 1;
+        let cas_col = resolution.y0 & 1;
+
+        let mut j = 0usize;
+        while j < rw {
+            let cols = (rw - j).min(NB_ELTS_V8 as usize);
+            let array_len = (rh.saturating_sub(1))
+                .checked_mul(w)
+                .and_then(|base| base.checked_add(cols))
+                .expect("real vertical encode slice length overflow");
+            let array = &mut tile.data[j..j + array_len];
+            encode_and_deinterleave_v_real_safe(array, tmp, rh, cas_col == 0, w, cols);
+            j += NB_ELTS_V8 as usize;
+        }
+
+        j = 0usize;
+        while j < rh {
+            let row_start = j * w;
+            let row = &mut tile.data[row_start..row_start + rw];
+            encode_and_deinterleave_h_one_row_real_safe(row, &mut tmp[..rw], rw, cas_row == 0);
+            j += 1;
+        }
+    }
+
+    true
+}
+
+pub(crate) fn dwt_encode(tile: DwtTileCompI32View<'_>) -> bool {
+    dwt_encode_i32(tile)
 }
 
 pub(crate) fn dwt_decode(p_tcd: &opj_tcd, tile: DwtDecodeI32View<'_>, numres: u32) -> bool {
@@ -159,26 +104,10 @@ pub(crate) fn dwt_decode(p_tcd: &opj_tcd, tile: DwtDecodeI32View<'_>, numres: u3
     }
 }
 
-/* <summary>                */
-/* Get norm of 5-3 wavelet. */
-/* </summary>               */
-
-pub(crate) fn dwt_encode_real(
-    tile: DwtTileCompF32View<'_>,
-    tilec: *mut opj_tcd_tilecomp_t,
-) -> bool {
-    dwt_encode_procedure(tile.tile, tilec, DwtTransform::Real97)
+pub(crate) fn dwt_encode_real(tile: DwtTileCompF32View<'_>) -> bool {
+    dwt_encode_f32(tile)
 }
 
-/* <summary>                */
-/* Get norm of 9-7 wavelet. */
-/* </summary>               */
-
-/* </summary>                            */
-
-/* <summary>                            */
-/* Inverse wavelet transform in 2-D.    */
-/* </summary>                           */
 pub(super) fn dwt_decode_tile(mut tile: DwtDecodeI32View<'_>, numres: u32) -> bool {
     let resolutions = tile.tile.resolutions;
     let (mut rw, mut rh) = resolution_span(&resolutions[0]);

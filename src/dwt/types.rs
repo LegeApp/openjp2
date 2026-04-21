@@ -10,19 +10,6 @@ extern "C" {
     ) -> *mut core::ffi::c_void;
 }
 
-// ============================================================================
-// DWT Transform Dispatch (replaces function pointers with enum)
-// ============================================================================
-
-/// Specifies which DWT transform variant to use during encode
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) enum DwtTransform {
-    /// 5-3 integer transform (lossless)
-    Integer53,
-    /// 9-7 float transform (lossy)
-    Real97,
-}
-
 /* * @name Local data structures */
 /*@{*/
 
@@ -396,11 +383,13 @@ impl<'a> DwtTileCompView<'a> {
 /// View for 5-3 integer DWT encode
 pub struct DwtTileCompI32View<'a> {
     pub tile: DwtTileCompView<'a>,
+    pub data: &'a mut [i32],
 }
 
 /// View for 9-7 real DWT encode
 pub struct DwtTileCompF32View<'a> {
     pub tile: DwtTileCompView<'a>,
+    pub data: &'a mut [f32],
 }
 
 /// View for 5-3 integer DWT decode
@@ -448,59 +437,12 @@ pub(super) fn resolution_span(resolution: &opj_tcd_resolution_t) -> (usize, usiz
     )
 }
 
-/// Create a tile component view for i32 data from a raw pointer
-pub(super) unsafe fn tile_i32_view<'a>(
-    tilec: *mut opj_tcd_tilecomp_t,
-    num_resolutions: u32,
-    data_size: usize,
-) -> DwtTileCompView<'a> {
-    DwtTileCompView {
-        x0: (*tilec).x0 as u32,
-        y0: (*tilec).y0 as u32,
-        x1: (*tilec).x1 as u32,
-        y1: (*tilec).y1 as u32,
-        win_x0: (*tilec).win_x0,
-        win_y0: (*tilec).win_y0,
-        win_x1: (*tilec).win_x1,
-        win_y1: (*tilec).win_y1,
-        num_resolutions,
-        resolutions: std::slice::from_raw_parts((*tilec).resolutions, num_resolutions as usize),
-        data: DwtCompData::I32(std::slice::from_raw_parts_mut(
-            (*tilec).data as *mut i32,
-            data_size,
-        )),
-    }
-}
-
-/// Create a tile component view for f32 data from a raw pointer
-pub(super) unsafe fn tile_f32_view<'a>(
-    tilec: *mut opj_tcd_tilecomp_t,
-    num_resolutions: u32,
-    data_size: usize,
-) -> DwtTileCompView<'a> {
-    DwtTileCompView {
-        x0: (*tilec).x0 as u32,
-        y0: (*tilec).y0 as u32,
-        x1: (*tilec).x1 as u32,
-        y1: (*tilec).y1 as u32,
-        win_x0: (*tilec).win_x0,
-        win_y0: (*tilec).win_y0,
-        win_x1: (*tilec).win_x1,
-        win_y1: (*tilec).win_y1,
-        num_resolutions,
-        resolutions: std::slice::from_raw_parts((*tilec).resolutions, num_resolutions as usize),
-        data: DwtCompData::F32(std::slice::from_raw_parts_mut(
-            (*tilec).data as *mut f32,
-            data_size,
-        )),
-    }
-}
-
 /// Constructor for 5-3 integer DWT encode view
 pub(crate) unsafe fn make_dwt_encode_i32_view<'a>(
     tilec: *mut opj_tcd_tilecomp_t,
 ) -> DwtTileCompI32View<'a> {
     let numres = (*tilec).numresolutions as usize;
+    let data_len = ((*tilec).x1 - (*tilec).x0) as usize * ((*tilec).y1 - (*tilec).y0) as usize;
     DwtTileCompI32View {
         tile: DwtTileCompView {
             x0: (*tilec).x0 as u32,
@@ -515,6 +457,7 @@ pub(crate) unsafe fn make_dwt_encode_i32_view<'a>(
             resolutions: std::slice::from_raw_parts((*tilec).resolutions, numres),
             data: DwtCompData::Empty,
         },
+        data: std::slice::from_raw_parts_mut((*tilec).data as *mut i32, data_len),
     }
 }
 
@@ -523,6 +466,7 @@ pub(crate) unsafe fn make_dwt_encode_f32_view<'a>(
     tilec: *mut opj_tcd_tilecomp_t,
 ) -> DwtTileCompF32View<'a> {
     let numres = (*tilec).numresolutions as usize;
+    let data_len = ((*tilec).x1 - (*tilec).x0) as usize * ((*tilec).y1 - (*tilec).y0) as usize;
     DwtTileCompF32View {
         tile: DwtTileCompView {
             x0: (*tilec).x0 as u32,
@@ -537,6 +481,7 @@ pub(crate) unsafe fn make_dwt_encode_f32_view<'a>(
             resolutions: std::slice::from_raw_parts((*tilec).resolutions, numres),
             data: DwtCompData::Empty,
         },
+        data: std::slice::from_raw_parts_mut((*tilec).data as *mut f32, data_len),
     }
 }
 
