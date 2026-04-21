@@ -213,6 +213,97 @@ fn v8_encode_1_real_safe(buf: &mut [f32], dn: usize, sn: usize, even: bool) {
 }
 
 // ============================================================================
+// Safe v8 packed decode kernels (inverse 9-7)
+// ============================================================================
+
+/// Safe v8 decode step1: scale every NB-wide group from start..end at stride 2*NB
+/// w_offset is the flat f32 index of the band start (wavelet[a] or wavelet[b])
+fn v8_decode_step1_safe(buf: &mut [f32], w_offset: usize, start: usize, end: usize, c: f32) {
+    let nb = NB_ELTS_V8 as usize;
+    for i in start..end {
+        let base = w_offset + i * 2 * nb;
+        for lane in 0..nb {
+            buf[base + lane] *= c;
+        }
+    }
+}
+
+/// Safe v8 decode step2: lifting update with window support
+/// l_offset: flat f32 index of the "l" pointer (wavelet[b] or wavelet[a])
+/// w_offset: flat f32 index of the "w" pointer (wavelet[a+1] or wavelet[b+1])
+/// start > 0 skips ahead: fw = w + 2*NB*start, fl = fw - 2*NB
+fn v8_decode_step2_safe(
+    buf: &mut [f32],
+    l_offset: usize,
+    w_offset: usize,
+    start: usize,
+    end: usize,
+    m: usize,
+    c: f32,
+) {
+    let nb = NB_ELTS_V8 as usize;
+    let imax = end.min(m);
+    let mut fw = w_offset + 2 * nb * start;
+    let mut fl = if start > 0 { fw - 2 * nb } else { l_offset };
+
+    for _i in start..imax {
+        for lane in 0..nb {
+            buf[fw - nb + lane] += (buf[fl + lane] + buf[fw + lane]) * c;
+        }
+        fl = fw;
+        fw += 2 * nb;
+    }
+
+    if m < end {
+        debug_assert!(m + 1 == end);
+        let c2 = c + c;
+        for lane in 0..nb {
+            buf[fw - nb + lane] += buf[fl + lane] * c2;
+        }
+    }
+}
+
+/// Safe v8 inverse 9-7 transform in 1-D
+/// buf: flat f32 slice over the interleaved wavelet buffer (length ≥ 2*(sn+dn)*NB)
+/// win_l / win_h: subwindow ranges for partial decode support
+fn v8_decode_safe(
+    buf: &mut [f32],
+    sn: i32,
+    dn: i32,
+    cas: i32,
+    win_l_x0: usize,
+    win_l_x1: usize,
+    win_h_x0: usize,
+    win_h_x1: usize,
+) {
+    let nb = NB_ELTS_V8 as usize;
+    // BUG_WEIRD_TWO_INVK: historic constant; compensated in tcd.c step-size calc
+    let two_invK = 1.625_732_4_f32;
+
+    let (a, b) = if cas == 0 {
+        if dn <= 0 && sn <= 1 { return; }
+        (0usize, 1usize)
+    } else {
+        if sn <= 0 && dn <= 1 { return; }
+        (1usize, 0usize)
+    };
+
+    // Step 1: scale low-pass (a) and high-pass (b) bands
+    v8_decode_step1_safe(buf, a * nb, win_l_x0, win_l_x1, opj_K);
+    v8_decode_step1_safe(buf, b * nb, win_h_x0, win_h_x1, two_invK);
+
+    // Four inverse lifting steps (delta → gamma → beta → alpha)
+    v8_decode_step2_safe(buf, b * nb, (a + 1) * nb, win_l_x0, win_l_x1,
+        (sn.min(dn - a as i32)).max(0) as usize, -opj_dwt_delta);
+    v8_decode_step2_safe(buf, a * nb, (b + 1) * nb, win_h_x0, win_h_x1,
+        (dn.min(sn - b as i32)).max(0) as usize, -opj_dwt_gamma);
+    v8_decode_step2_safe(buf, b * nb, (a + 1) * nb, win_l_x0, win_l_x1,
+        (sn.min(dn - a as i32)).max(0) as usize, -opj_dwt_beta);
+    v8_decode_step2_safe(buf, a * nb, (b + 1) * nb, win_h_x0, win_h_x1,
+        (dn.min(sn - b as i32)).max(0) as usize, -opj_dwt_alpha);
+}
+
+// ============================================================================
 // Legacy unsafe wrappers (for C ABI compatibility during transition)
 // ============================================================================
 
@@ -578,164 +669,57 @@ pub(super) fn opj_v8dwt_interleave_partial_v(
     }
 }
 
+// Legacy wrapper: delegates to safe v8 decode step1
 pub(super) fn opj_v8dwt_decode_step1(
-    mut w: *mut opj_v8_t,
-    mut start: OPJ_UINT32,
-    mut end: OPJ_UINT32,
+    w: *mut opj_v8_t,
+    start: OPJ_UINT32,
+    end: OPJ_UINT32,
     c: OPJ_FLOAT32,
 ) {
     unsafe {
-        let mut fw = w as *mut OPJ_FLOAT32;
-        let mut i: OPJ_UINT32 = 0;
-        /* To be adapted if NB_ELTS_V8 changes */
-        i = start;
-        while i < end {
-            *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32) as isize) =
-                *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32) as isize) * c;
-            *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(1u32) as isize) =
-                *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(1u32) as isize) * c;
-            *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(2u32) as isize) =
-                *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(2u32) as isize) * c;
-            *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(3u32) as isize) =
-                *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(3u32) as isize) * c;
-            *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(4u32) as isize) =
-                *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(4u32) as isize) * c;
-            *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(5u32) as isize) =
-                *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(5u32) as isize) * c;
-            *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(6u32) as isize) =
-                *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(6u32) as isize) * c;
-            *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(7u32) as isize) =
-                *fw.offset(i.wrapping_mul(2u32).wrapping_mul(8u32).wrapping_add(7u32) as isize) * c;
-            i += 1;
-        }
+        let nb = NB_ELTS_V8 as usize;
+        let len = end as usize * 2 * nb;
+        let buf = std::slice::from_raw_parts_mut(w as *mut f32, len.max(1));
+        v8_decode_step1_safe(buf, 0, start as usize, end as usize, c);
     }
 }
 
+// Legacy wrapper: delegates to safe v8 decode step2
 pub(super) fn opj_v8dwt_decode_step2(
-    mut l: *mut opj_v8_t,
-    mut w: *mut opj_v8_t,
-    mut start: OPJ_UINT32,
-    mut end: OPJ_UINT32,
-    mut m: OPJ_UINT32,
-    mut c: OPJ_FLOAT32,
+    l: *mut opj_v8_t,
+    w: *mut opj_v8_t,
+    start: OPJ_UINT32,
+    end: OPJ_UINT32,
+    m: OPJ_UINT32,
+    c: OPJ_FLOAT32,
 ) {
     unsafe {
-        let mut fl = l as *mut OPJ_FLOAT32;
-        let mut fw = w as *mut OPJ_FLOAT32;
-        let mut i: OPJ_UINT32 = 0;
-        let mut imax = opj_uint_min(end, m);
-        if start > 0u32 {
-            fw = fw.offset((2 * NB_ELTS_V8 * start) as isize);
-            fl = fw.offset(-((2 * NB_ELTS_V8) as isize))
-        }
-        /* To be adapted if NB_ELTS_V8 changes */
-        i = start;
-        while i < imax {
-            *fw.offset(-(8i32) as isize) =
-                *fw.offset(-(8i32) as isize) + (*fl.offset(0) + *fw.offset(0)) * c;
-            *fw.offset(-(7i32) as isize) =
-                *fw.offset(-(7i32) as isize) + (*fl.offset(1) + *fw.offset(1)) * c;
-            *fw.offset(-(6i32) as isize) =
-                *fw.offset(-(6i32) as isize) + (*fl.offset(2) + *fw.offset(2)) * c;
-            *fw.offset(-(5i32) as isize) =
-                *fw.offset(-(5i32) as isize) + (*fl.offset(3) + *fw.offset(3)) * c;
-            *fw.offset(-(4i32) as isize) =
-                *fw.offset(-(4i32) as isize) + (*fl.offset(4) + *fw.offset(4)) * c;
-            *fw.offset(-(3i32) as isize) =
-                *fw.offset(-(3i32) as isize) + (*fl.offset(5) + *fw.offset(5)) * c;
-            *fw.offset(-(2i32) as isize) =
-                *fw.offset(-(2i32) as isize) + (*fl.offset(6) + *fw.offset(6)) * c;
-            *fw.offset(-(1i32) as isize) =
-                *fw.offset(-(1i32) as isize) + (*fl.offset(7) + *fw.offset(7)) * c;
-            fl = fw;
-            fw = fw.offset((2 * NB_ELTS_V8) as isize);
-            i += 1;
-        }
-        if m < end {
-            assert!(m.wrapping_add(1u32) == end);
-            c += c;
-            *fw.offset(-(8i32) as isize) = *fw.offset(-(8i32) as isize) + *fl.offset(0) * c;
-            *fw.offset(-(7i32) as isize) = *fw.offset(-(7i32) as isize) + *fl.offset(1) * c;
-            *fw.offset(-(6i32) as isize) = *fw.offset(-(6i32) as isize) + *fl.offset(2) * c;
-            *fw.offset(-(5i32) as isize) = *fw.offset(-(5i32) as isize) + *fl.offset(3) * c;
-            *fw.offset(-(4i32) as isize) = *fw.offset(-(4i32) as isize) + *fl.offset(4) * c;
-            *fw.offset(-(3i32) as isize) = *fw.offset(-(3i32) as isize) + *fl.offset(5) * c;
-            *fw.offset(-(2i32) as isize) = *fw.offset(-(2i32) as isize) + *fl.offset(6) * c;
-            *fw.offset(-(1i32) as isize) = *fw.offset(-(1i32) as isize) + *fl.offset(7) * c
-        };
+        let nb = NB_ELTS_V8 as usize;
+        // Both l and w point into the same wavelet allocation; find the base
+        let base = (l as *mut f32).min(w as *mut f32);
+        let l_idx = (l as *mut f32).offset_from(base) as usize;
+        let w_idx = (w as *mut f32).offset_from(base) as usize;
+        let max_offset = w_idx + 2 * nb * end.max(m) as usize + nb;
+        let buf = std::slice::from_raw_parts_mut(base, max_offset);
+        v8_decode_step2_safe(buf, l_idx, w_idx, start as usize, end as usize, m as usize, c);
     }
 }
-/* <summary>                             */
-/* Inverse 9-7 wavelet transform in 1-D. */
-/* </summary>                            */
-pub(super) fn opj_v8dwt_decode(mut dwt: &opj_v8dwt_t) {
+/* Inverse 9-7 wavelet transform in 1-D */
+pub(super) fn opj_v8dwt_decode(dwt: &opj_v8dwt_t) {
     unsafe {
-        let mut a: OPJ_INT32 = 0;
-        let mut b: OPJ_INT32 = 0;
-        /* BUG_WEIRD_TWO_INVK (look for this identifier in tcd.c) */
-        /* Historic value for 2 / opj_invK */
-        /* Normally, we should use invK, but if we do so, we have failures in the */
-        /* conformance test, due to MSE and peak errors significantly higher than */
-        /* accepted value */
-        /* Due to using two_invK instead of invK, we have to compensate in tcd.c */
-        /* the computation of the stepsize for the non LL subbands */
-        let two_invK = 1.625_732_4_f32;
-        if (*dwt).cas == 0i32 {
-            if !((*dwt).dn > 0i32 || (*dwt).sn > 1i32) {
-                return;
-            }
-            a = 0i32;
-            b = 1i32
-        } else {
-            if !((*dwt).sn > 0i32 || (*dwt).dn > 1i32) {
-                return;
-            }
-            a = 1i32;
-            b = 0i32
-        }
-        opj_v8dwt_decode_step1(
-            (*dwt).wavelet.offset(a as isize),
-            (*dwt).win_l_x0,
-            (*dwt).win_l_x1,
-            opj_K,
-        );
-        opj_v8dwt_decode_step1(
-            (*dwt).wavelet.offset(b as isize),
-            (*dwt).win_h_x0,
-            (*dwt).win_h_x1,
-            two_invK,
-        );
-        opj_v8dwt_decode_step2(
-            (*dwt).wavelet.offset(b as isize),
-            (*dwt).wavelet.offset(a as isize).offset(1),
-            (*dwt).win_l_x0,
-            (*dwt).win_l_x1,
-            opj_int_min((*dwt).sn, (*dwt).dn - a) as OPJ_UINT32,
-            -opj_dwt_delta,
-        );
-        opj_v8dwt_decode_step2(
-            (*dwt).wavelet.offset(a as isize),
-            (*dwt).wavelet.offset(b as isize).offset(1),
-            (*dwt).win_h_x0,
-            (*dwt).win_h_x1,
-            opj_int_min((*dwt).dn, (*dwt).sn - b) as OPJ_UINT32,
-            -opj_dwt_gamma,
-        );
-        opj_v8dwt_decode_step2(
-            (*dwt).wavelet.offset(b as isize),
-            (*dwt).wavelet.offset(a as isize).offset(1),
-            (*dwt).win_l_x0,
-            (*dwt).win_l_x1,
-            opj_int_min((*dwt).sn, (*dwt).dn - a) as OPJ_UINT32,
-            -opj_dwt_beta,
-        );
-        opj_v8dwt_decode_step2(
-            (*dwt).wavelet.offset(a as isize),
-            (*dwt).wavelet.offset(b as isize).offset(1),
-            (*dwt).win_h_x0,
-            (*dwt).win_h_x1,
-            opj_int_min((*dwt).dn, (*dwt).sn - b) as OPJ_UINT32,
-            -opj_dwt_alpha,
+        let nb = NB_ELTS_V8 as usize;
+        let sn = dwt.sn;
+        let dn = dwt.dn;
+        // Buffer covers all interleaved elements; upper bound: 2*(sn+dn+2) v8 groups
+        let buf_len = (2 * (sn + dn + 2) as usize).max(2) * nb;
+        let buf = std::slice::from_raw_parts_mut(dwt.wavelet as *mut f32, buf_len);
+        v8_decode_safe(
+            buf,
+            sn, dn, dwt.cas,
+            dwt.win_l_x0 as usize,
+            dwt.win_l_x1 as usize,
+            dwt.win_h_x0 as usize,
+            dwt.win_h_x1 as usize,
         );
     }
 }
