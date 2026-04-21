@@ -265,27 +265,6 @@ pub union opj_v8_t {
     pub f: [OPJ_FLOAT32; NB_ELTS_V8 as usize],
 }
 
-pub type opj_v8dwt_t = v8dwt_local;
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct v8dwt_local {
-    pub wavelet: *mut opj_v8_t,
-    /// number of elements in high pass band
-    pub dn: OPJ_INT32,
-    /// number of elements in low pass band
-    pub sn: OPJ_INT32,
-    /// 0 = start on even coord, 1 = start on odd coord
-    pub cas: OPJ_INT32,
-    /// start coord in low pass band
-    pub win_l_x0: OPJ_UINT32,
-    /// end coord in low pass band
-    pub win_l_x1: OPJ_UINT32,
-    /// start coord in high pass band
-    pub win_h_x0: OPJ_UINT32,
-    /// end coord in high pass band
-    pub win_h_x1: OPJ_UINT32,
-}
-
 /// Borrowed packed scratch buffer for the irreversible 9-7 inverse DWT.
 ///
 /// The packed layout stores low/high coefficients in alternating group slots:
@@ -337,19 +316,6 @@ impl<'a> V8DwtBufMut<'a> {
         self
     }
 
-    pub fn set_windows(
-        &mut self,
-        win_l_x0: u32,
-        win_l_x1: u32,
-        win_h_x0: u32,
-        win_h_x1: u32,
-    ) {
-        self.win_l_x0 = win_l_x0;
-        self.win_l_x1 = win_l_x1;
-        self.win_h_x0 = win_h_x0;
-        self.win_h_x1 = win_h_x1;
-    }
-
     pub fn scratch_groups(max_len: usize) -> Option<usize> {
         max_len.checked_mul(2)
     }
@@ -367,27 +333,22 @@ impl<'a> V8DwtBufMut<'a> {
     }
 
     #[inline(always)]
-    pub fn sample_ptr(&mut self, sample: u32) -> *mut OPJ_INT32 {
-        self.group_mut(sample as usize).as_mut_ptr() as *mut OPJ_INT32
+    pub fn sample_ptr(&mut self, sample: u32) -> *mut i32 {
+        self.group_mut(sample as usize).as_mut_ptr() as *mut i32
     }
 
     #[inline(always)]
-    pub fn band_sample_ptr(&mut self, low_band: bool, sample: u32) -> *mut OPJ_INT32 {
+    pub fn band_sample_ptr(&mut self, low_band: bool, sample: u32) -> *mut i32 {
         let group = if low_band {
             self.cas as usize + 2 * sample as usize
         } else {
             (1 - self.cas) as usize + 2 * sample as usize
         };
-        self.group_mut(group).as_mut_ptr() as *mut OPJ_INT32
+        self.group_mut(group).as_mut_ptr() as *mut i32
     }
 
     #[inline(always)]
-    pub fn band_lane_ptr(
-        &mut self,
-        low_band: bool,
-        sample: u32,
-        lane: u32,
-    ) -> *mut OPJ_INT32 {
+    pub fn band_lane_ptr(&mut self, low_band: bool, sample: u32, lane: u32) -> *mut i32 {
         unsafe { self.band_sample_ptr(low_band, sample).add(lane as usize) }
     }
 }
@@ -400,10 +361,10 @@ pub enum DwtCompData<'a> {
 }
 
 impl<'a> DwtCompData<'a> {
-    pub fn as_mut_ptr(&mut self) -> *mut OPJ_INT32 {
+    pub fn as_mut_ptr(&mut self) -> *mut i32 {
         match self {
             DwtCompData::I32(s) => s.as_mut_ptr(),
-            DwtCompData::F32(s) => s.as_mut_ptr() as *mut OPJ_INT32,
+            DwtCompData::F32(s) => s.as_mut_ptr() as *mut i32,
             DwtCompData::Empty => std::ptr::null_mut(),
         }
     }
@@ -448,7 +409,7 @@ pub struct DwtDecodeI32View<'a> {
     /// Full tile data (whole-tile decode writes here)
     pub data: &'a mut [i32],
     /// Windowed output pointer (partial-decode writes here)
-    pub data_win: *mut OPJ_INT32,
+    pub data_win: *mut i32,
 }
 
 /// View for 9-7 real DWT decode
@@ -457,7 +418,7 @@ pub struct DwtDecodeF32View<'a> {
     /// Full tile data (whole-tile decode writes here)
     pub data: &'a mut [f32],
     /// Windowed output pointer (partial-decode writes here)
-    pub data_win: *mut OPJ_INT32,
+    pub data_win: *mut i32,
 }
 
 /* From table F.4 from the standard */
