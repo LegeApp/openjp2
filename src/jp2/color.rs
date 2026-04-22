@@ -25,9 +25,15 @@ fn parse_colr(mut buf: &[u8]) -> Jp2Result<ColrBox> {
     if buf.len() < 3 {
         return Err(Jp2Error::InvalidBox("Bad COLR header box (bad size)"));
     }
-    let meth = buf.read_u8().map_err(|_| Jp2Error::Truncated("COLR meth"))? as u32;
-    let precedence = buf.read_u8().map_err(|_| Jp2Error::Truncated("COLR precedence"))? as u32;
-    let approx = buf.read_u8().map_err(|_| Jp2Error::Truncated("COLR approx"))? as u32;
+    let meth = buf
+        .read_u8()
+        .map_err(|_| Jp2Error::Truncated("COLR meth"))? as u32;
+    let precedence = buf
+        .read_u8()
+        .map_err(|_| Jp2Error::Truncated("COLR precedence"))? as u32;
+    let approx = buf
+        .read_u8()
+        .map_err(|_| Jp2Error::Truncated("COLR approx"))? as u32;
 
     let payload = if meth == 1 {
         if buf.len() < 4 {
@@ -456,7 +462,9 @@ fn opj_jp2_apply_pclr(
             EVT_ERROR,
             "Memory allocation failure in opj_jp2_apply_pclr().\n",
         );
-        return Err(Jp2Error::StreamError("Memory allocation failure in apply_pclr"));
+        return Err(Jp2Error::StreamError(
+            "Memory allocation failure in apply_pclr",
+        ));
     }
     let new_comps = image.comps_mut().expect("Just allocated");
 

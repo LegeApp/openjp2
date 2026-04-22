@@ -1,15 +1,15 @@
 use super::cio::*;
-use crate::foundation::consts::*;
 use super::dwt::*;
 use super::event::*;
 use super::image::*;
-use crate::numeric::invert::*;
-use crate::foundation::math::*;
 use super::mct::*;
 use super::openjpeg::*;
 use super::stream::*;
 use super::tcd::*;
 pub(crate) use super::types::*;
+use crate::foundation::consts::*;
+use crate::foundation::math::*;
+use crate::numeric::invert::*;
 
 mod j2k_types;
 pub(crate) use j2k_types::*;

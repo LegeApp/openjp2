@@ -34,8 +34,8 @@ use super::j2k::*;
 use super::jp2::*;
 
 use super::c_api_types::*;
-use crate::foundation::consts::*;
 use super::types::*;
+use crate::foundation::consts::*;
 
 use super::event::*;
 #[cfg(feature = "profiler")]

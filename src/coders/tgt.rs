@@ -1,7 +1,7 @@
 use crate::coders::bio::{BioReader, BioWriter};
 use crate::event::*;
 use crate::openjpeg::*;
-use crate::types::{TGT_NO_PARENT, opj_tgt_node_t, opj_tgt_tree_t};
+use crate::types::{opj_tgt_node_t, opj_tgt_tree_t, TGT_NO_PARENT};
 
 /*
  * Tag-tree coder — nodes are `Vec`-backed with parent indices (no raw parent pointers).
@@ -104,14 +104,7 @@ pub(crate) fn opj_tgt_create(
         return std::ptr::null_mut::<opj_tgt_tree_t>();
     };
     let mut nodes = vec![default_node(); numnodes as usize];
-    tgt_link_parents(
-        &mut nodes,
-        numleafsh,
-        numleafsv,
-        numlvls,
-        &nplh,
-        &nplv,
-    );
+    tgt_link_parents(&mut nodes, numleafsh, numleafsv, numlvls, &nplh, &nplv);
     let nodes_size = numnodes.wrapping_mul(core::mem::size_of::<opj_tgt_node_t>() as u32);
     let mut tree = Box::new(opj_tgt_tree_t {
         numleafsh,

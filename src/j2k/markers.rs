@@ -417,7 +417,16 @@ fn parse_siz_payload(buf: &[u8]) -> Result<SizMarker, &'static str> {
     }
 
     Ok(SizMarker {
-        rsiz, x1, y1, x0, y0, tdx, tdy, tx0, ty0, components,
+        rsiz,
+        x1,
+        y1,
+        x0,
+        y0,
+        tdx,
+        tdy,
+        tx0,
+        ty0,
+        components,
     })
 }
 
@@ -602,11 +611,7 @@ fn apply_siz_component_headers(
         }
     };
     if comps.len() != siz.components.len() {
-        event_msg!(
-            p_manager,
-            EVT_ERROR,
-            "SIZ: component count mismatch\n",
-        );
+        event_msg!(p_manager, EVT_ERROR, "SIZ: component count mismatch\n",);
         return Err(());
     }
     for (dst, src) in comps.iter_mut().zip(&siz.components) {
@@ -621,10 +626,7 @@ fn apply_siz_component_headers(
 }
 
 /// Phase 6: Initialize decoder runtime state from SIZ (tiles, tcps, tccps, mct/mcc records).
-fn init_decoder_from_siz(
-    j2k: &mut opj_j2k,
-    siz: &SizMarker,
-) {
+fn init_decoder_from_siz(j2k: &mut opj_j2k, siz: &SizMarker) {
     let numcomps = siz.components.len() as u32;
 
     // Compute tile grid
@@ -637,8 +639,14 @@ fn init_decoder_from_siz(
     // Define which tiles will be decoded
     let dec = j2k.decoder();
     if dec.m_discard_tiles {
-        dec.m_start_tile_x = dec.m_start_tile_x.wrapping_sub(siz.tx0).wrapping_div(siz.tdx);
-        dec.m_start_tile_y = dec.m_start_tile_y.wrapping_sub(siz.ty0).wrapping_div(siz.tdy);
+        dec.m_start_tile_x = dec
+            .m_start_tile_x
+            .wrapping_sub(siz.tx0)
+            .wrapping_div(siz.tdx);
+        dec.m_start_tile_y = dec
+            .m_start_tile_y
+            .wrapping_sub(siz.ty0)
+            .wrapping_div(siz.tdy);
         dec.m_end_tile_x = opj_uint_ceildiv(dec.m_end_tile_x - siz.tx0, siz.tdx);
         dec.m_end_tile_y = opj_uint_ceildiv(dec.m_end_tile_y - siz.ty0, siz.tdy);
     } else {
@@ -654,7 +662,11 @@ fn init_decoder_from_siz(
         .collect();
 
     // Default tcp setup
-    let default_tcp = j2k.decoder().m_default_tcp.as_mut().expect("decoder default_tcp");
+    let default_tcp = j2k
+        .decoder()
+        .m_default_tcp
+        .as_mut()
+        .expect("decoder default_tcp");
     default_tcp.tccps = (0..numcomps as usize)
         .map(|_| opj_tccp::default())
         .collect();
@@ -1344,14 +1356,7 @@ pub(super) fn opj_j2k_read_qcd(
 
     let l_tcp = p_j2k.decoder_default_tcp_mut();
     let l_tccp = &mut l_tcp.tccps[0];
-    if opj_j2k_read_SQcd_SQcc(
-        l_tccp,
-        buf,
-        &mut off,
-        &mut p_header_size,
-        p_manager,
-    ) == 0
-    {
+    if opj_j2k_read_SQcd_SQcc(l_tccp, buf, &mut off, &mut p_header_size, p_manager) == 0 {
         event_msg!(p_manager, EVT_ERROR, "Error reading QCD marker\n",);
         return 0i32;
     }
@@ -1559,14 +1564,7 @@ pub(super) fn opj_j2k_read_qcc(
     }
     let l_tcp = p_j2k.decoder_default_tcp_mut();
     let l_tccp = &mut l_tcp.tccps[l_comp_no as usize];
-    if opj_j2k_read_SQcd_SQcc(
-        l_tccp,
-        buf,
-        &mut off,
-        &mut p_header_size,
-        p_manager,
-    ) == 0
-    {
+    if opj_j2k_read_SQcd_SQcc(l_tccp, buf, &mut off, &mut p_header_size, p_manager) == 0 {
         event_msg!(p_manager, EVT_ERROR, "Error reading QCC marker\n",);
         return 0i32;
     }
@@ -1779,8 +1777,10 @@ pub(super) fn opj_j2k_get_specific_header_sizes(mut p_j2k: &mut opj_j2k) -> OPJ_
         let l_cp: *const opj_cp_t = &p_j2k.m_cp;
         let l_img: *const opj_image_t = p_j2k.private_image_ptr();
         for i in 0..l_nb_tiles {
-            l_max_packet_count =
-                opj_uint_max(l_max_packet_count, opj_get_encoding_packet_count(l_img, l_cp, i));
+            l_max_packet_count = opj_uint_max(
+                l_max_packet_count,
+                opj_get_encoding_packet_count(l_img, l_cp, i),
+            );
         }
         p_j2k.encoder().m_reserved_bytes_for_PLT =
             (6u32).wrapping_mul(opj_uint_ceildiv(l_max_packet_count, 16382u32));
@@ -2324,7 +2324,8 @@ pub(super) fn opj_j2k_read_ppt(
     // Check allocation needed
     if l_tcp.ppt_markers.is_empty() || l_tcp.ppt_markers.len() as u32 <= l_Z_ppt {
         let l_new_count = l_Z_ppt.wrapping_add(1u32);
-        l_tcp.ppt_markers
+        l_tcp
+            .ppt_markers
             .resize(l_new_count as usize, opj_ppx::default());
     }
     if !l_tcp.ppt_markers[l_Z_ppt as usize].m_data.is_empty() {
@@ -2333,7 +2334,8 @@ pub(super) fn opj_j2k_read_ppt(
     }
     l_tcp.ppt_markers[l_Z_ppt as usize].m_data_size = p_header_size;
     if p_header_size != 0 {
-        l_tcp.ppt_markers[l_Z_ppt as usize].m_data = buf[off..off + p_header_size as usize].to_vec();
+        l_tcp.ppt_markers[l_Z_ppt as usize].m_data =
+            buf[off..off + p_header_size as usize].to_vec();
     } else {
         l_tcp.ppt_markers[l_Z_ppt as usize].m_data = alloc::vec![];
     }

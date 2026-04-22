@@ -1,9 +1,9 @@
 //! Tier-1 bitplane helpers (pure, no C names in public surface of this module).
 
-use crate::foundation::consts::*;
-use crate::coders::mqc::*;
-use crate::openjpeg::*;
 use super::luts::*;
+use crate::coders::mqc::*;
+use crate::foundation::consts::*;
+use crate::openjpeg::*;
 
 #[inline]
 pub(crate) fn set_curctx(mqc: &mut opj_mqc_t, ctxno: u8) {

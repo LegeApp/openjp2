@@ -1,5 +1,5 @@
-pub use crate::foundation::consts::event::*;
 use super::openjpeg::*;
+pub use crate::foundation::consts::event::*;
 
 /*
  * The copyright in this software is being made available under the 2-clauses

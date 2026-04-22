@@ -46,23 +46,14 @@ pub(crate) unsafe fn parse_ht_codeblock_layout(
     p_manager: &mut opj_event_mgr,
 ) -> Result<HtCodeblockLayout, HtDecodeError> {
     let zero_bplanes = (*cblk).Mb.wrapping_add(1u32).wrapping_sub((*cblk).numbps);
-    let mut num_passes = if (*cblk).numsegs > 0u32 {
-        (*(*cblk).segs.offset(0)).real_num_passes
-    } else {
-        0u32
-    };
-    num_passes = (num_passes as core::ffi::c_uint).wrapping_add(if (*cblk).numsegs > 1u32 {
-        (*(*cblk).segs.offset(1)).real_num_passes
-    } else {
-        0u32
-    }) as OPJ_UINT32;
-    let lengths1 = if num_passes > 0u32 {
-        (*(*cblk).segs.offset(0)).len
-    } else {
-        0u32
-    };
+    let segs = (*cblk).active_segs();
+    let mut num_passes = segs.first().map(|seg| seg.real_num_passes).unwrap_or(0u32);
+    num_passes = (num_passes as core::ffi::c_uint)
+        .wrapping_add(segs.get(1).map(|seg| seg.real_num_passes).unwrap_or(0u32))
+        as OPJ_UINT32;
+    let lengths1 = segs.first().map(|seg| seg.len).unwrap_or(0u32);
     let lengths2 = if num_passes > 1u32 {
-        (*(*cblk).segs.offset(1)).len
+        segs.get(1).map(|seg| seg.len).unwrap_or(0u32)
     } else {
         0u32
     };

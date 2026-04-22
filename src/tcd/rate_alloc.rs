@@ -1,7 +1,7 @@
 //! Rate–distortion layer allocation for encoding.
 
-use crate::foundation::consts::*;
 use crate::event::*;
+use crate::foundation::consts::*;
 use crate::foundation::math::*;
 use crate::openjpeg::*;
 use crate::pi::THRESH_CALC;
@@ -35,73 +35,48 @@ pub(super) fn opj_tcd_makelayer(
     mut final_0: OPJ_UINT32,
 ) -> bool {
     unsafe {
-        let mut compno: OPJ_UINT32 = 0;
-        let mut resno: OPJ_UINT32 = 0;
         let mut bandno: OPJ_UINT32 = 0;
         let mut precno: OPJ_UINT32 = 0;
         let mut cblkno: OPJ_UINT32 = 0;
         let mut passno: OPJ_UINT32 = 0;
         let mut layer_allocation_is_same = true;
-        tcd.tcd_image.tiles.distolayer[layno as usize] = 0 as OPJ_FLOAT64;
-        compno = 0 as OPJ_UINT32;
-        while compno < tcd.tcd_image.tiles.numcomps {
-            let mut tilec: *mut opj_tcd_tilecomp_t =
-                &mut *tcd.tcd_image.tiles.comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
-            resno = 0 as OPJ_UINT32;
-            while resno < (*tilec).numresolutions {
-                let mut res: *mut opj_tcd_resolution_t =
-                    &mut *(*tilec).resolutions.offset(resno as isize) as *mut opj_tcd_resolution_t;
+        let mut distolayer = 0 as OPJ_FLOAT64;
+        let tile_comps = tcd.tcd_image.tiles.comps_slice_mut();
+        for tilec in tile_comps.iter_mut() {
+            for res in tilec.resolutions_slice_mut().iter_mut() {
                 bandno = 0 as OPJ_UINT32;
-                while bandno < (*res).numbands {
-                    let mut band: *mut opj_tcd_band_t =
-                        &mut *(*res).bands.as_mut_ptr().offset(bandno as isize)
-                            as *mut opj_tcd_band_t;
+                while bandno < res.numbands {
+                    let band = &mut res.bands[bandno as usize];
                     /* Skip empty bands */
-                    if opj_tcd_is_band_empty(band) == 0 {
+                    if opj_tcd_is_band_empty(band as *mut opj_tcd_band_t) == 0 {
                         precno = 0 as OPJ_UINT32;
-                        while precno < (*res).pw.wrapping_mul((*res).ph) {
-                            let mut prc: *mut opj_tcd_precinct_t =
-                                &mut *(*band).precincts.offset(precno as isize)
-                                    as *mut opj_tcd_precinct_t;
+                        while precno < band.precincts_slice_mut().len() as OPJ_UINT32 {
+                            let prc = &mut band.precincts_slice_mut()[precno as usize];
                             cblkno = 0 as OPJ_UINT32;
-                            while cblkno < (*prc).cw.wrapping_mul((*prc).ch) {
-                                let mut cblk: *mut opj_tcd_cblk_enc_t =
-                                    &mut *(*prc).cblks.enc.offset(cblkno as isize)
-                                        as *mut opj_tcd_cblk_enc_t;
-                                let mut layer: *mut opj_tcd_layer_t =
-                                    &mut *(*cblk).layers.offset(layno as isize)
-                                        as *mut opj_tcd_layer_t;
+                            while cblkno < prc.enc_cblks_slice_mut().len() as OPJ_UINT32 {
+                                let cblk = &mut prc.enc_cblks_slice_mut()[cblkno as usize];
                                 let mut n: OPJ_UINT32 = 0;
                                 if layno == 0u32 {
-                                    (*cblk).numpassesinlayers = 0 as OPJ_UINT32
+                                    cblk.numpassesinlayers = 0 as OPJ_UINT32
                                 }
-                                n = (*cblk).numpassesinlayers;
+                                n = cblk.numpassesinlayers;
                                 if thresh < 0 as core::ffi::c_double {
                                     /* Special value to indicate to use all passes */
-                                    n = (*cblk).totalpasses
+                                    n = cblk.totalpasses
                                 } else {
-                                    passno = (*cblk).numpassesinlayers;
-                                    while passno < (*cblk).totalpasses {
+                                    passno = cblk.numpassesinlayers;
+                                    while passno < cblk.totalpasses {
                                         let mut dr: OPJ_UINT32 = 0;
                                         let mut dd: OPJ_FLOAT64 = 0.;
-                                        let mut pass: *mut opj_tcd_pass_t =
-                                            &mut *(*cblk).passes.offset(passno as isize)
-                                                as *mut opj_tcd_pass_t;
+                                        let passes = cblk.passes_slice();
+                                        let pass = &passes[passno as usize];
                                         if n == 0u32 {
-                                            dr = (*pass).rate;
-                                            dd = (*pass).distortiondec
+                                            dr = pass.rate;
+                                            dd = pass.distortiondec
                                         } else {
-                                            dr = (*pass).rate.wrapping_sub(
-                                                (*(*cblk)
-                                                    .passes
-                                                    .offset(n.wrapping_sub(1u32) as isize))
-                                                .rate,
-                                            );
-                                            dd = (*pass).distortiondec
-                                                - (*(*cblk)
-                                                    .passes
-                                                    .offset(n.wrapping_sub(1u32) as isize))
-                                                .distortiondec
+                                            let prev = &passes[n.wrapping_sub(1u32) as usize];
+                                            dr = pass.rate.wrapping_sub(prev.rate);
+                                            dd = pass.distortiondec - prev.distortiondec
                                         }
                                         if dr == 0 {
                                             if dd != 0 as core::ffi::c_double {
@@ -117,53 +92,51 @@ pub(super) fn opj_tcd_makelayer(
                                     }
                                 } /*, matrice[tcd_tcp->numlayers][tcd_tile->comps[0].numresolutions][3]; */
 
-                                if (*layer).numpasses != n - (*cblk).numpassesinlayers {
-                                    layer_allocation_is_same = false;
-                                    (*layer).numpasses = n - (*cblk).numpassesinlayers;
-                                }
-                                if (*layer).numpasses == 0 {
-                                    (*layer).disto = 0 as OPJ_FLOAT64
+                                let prev_layer_passes = cblk.numpassesinlayers;
+                                let data_ptr = cblk.data;
+                                let layer_pass_count = n - prev_layer_passes;
+                                let pass_window = if layer_pass_count == 0 {
+                                    None
                                 } else {
-                                    if (*cblk).numpassesinlayers == 0u32 {
-                                        (*layer).len =
-                                            (*(*cblk).passes.offset(n.wrapping_sub(1u32) as isize))
-                                                .rate;
-                                        (*layer).data = (*cblk).data;
-                                        (*layer).disto =
-                                            (*(*cblk).passes.offset(n.wrapping_sub(1u32) as isize))
-                                                .distortiondec
+                                    let passes = cblk.passes_slice();
+                                    let last = &passes[n.wrapping_sub(1u32) as usize];
+                                    let prev = if prev_layer_passes == 0 {
+                                        None
                                     } else {
-                                        (*layer).len =
-                                            (*(*cblk).passes.offset(n.wrapping_sub(1u32) as isize))
-                                                .rate
-                                                .wrapping_sub(
-                                                    (*(*cblk).passes.offset(
-                                                        (*cblk).numpassesinlayers.wrapping_sub(1u32)
-                                                            as isize,
-                                                    ))
-                                                    .rate,
-                                                );
-                                        (*layer).data = (*cblk).data.offset(
-                                            (*(*cblk).passes.offset(
-                                                (*cblk).numpassesinlayers.wrapping_sub(1u32)
-                                                    as isize,
-                                            ))
-                                            .rate
-                                                as isize,
-                                        );
-                                        (*layer).disto =
-                                            (*(*cblk).passes.offset(n.wrapping_sub(1u32) as isize))
-                                                .distortiondec
-                                                - (*(*cblk).passes.offset(
-                                                    (*cblk).numpassesinlayers.wrapping_sub(1u32)
-                                                        as isize,
-                                                ))
-                                                .distortiondec
+                                        Some(
+                                            &passes
+                                                [prev_layer_passes.wrapping_sub(1u32) as usize],
+                                        )
+                                    };
+                                    Some((
+                                        last.rate,
+                                        last.distortiondec,
+                                        prev.map(|p| p.rate).unwrap_or(0),
+                                        prev.map(|p| p.distortiondec).unwrap_or(0.0),
+                                    ))
+                                };
+                                let layer = &mut cblk.layers_slice_mut()[layno as usize];
+                                if layer.numpasses != layer_pass_count {
+                                    layer_allocation_is_same = false;
+                                    layer.numpasses = layer_pass_count;
+                                }
+                                if layer.numpasses == 0 {
+                                    layer.disto = 0 as OPJ_FLOAT64
+                                } else {
+                                    let (last_rate, last_dist, prev_rate, prev_dist) =
+                                        pass_window.expect("non-empty layer has pass window");
+                                    if prev_layer_passes == 0u32 {
+                                        layer.len = last_rate;
+                                        layer.data = data_ptr;
+                                        layer.disto = last_dist;
+                                    } else {
+                                        layer.len = last_rate.wrapping_sub(prev_rate);
+                                        layer.data = data_ptr.offset(prev_rate as isize);
+                                        layer.disto = last_dist - prev_dist;
                                     }
-                                    tcd.tcd_image.tiles.distolayer[layno as usize] +=
-                                        (*layer).disto;
+                                    distolayer += layer.disto;
                                     if final_0 != 0 {
-                                        (*cblk).numpassesinlayers = n
+                                        cblk.numpassesinlayers = n
                                     }
                                 }
                                 cblkno += 1;
@@ -173,10 +146,9 @@ pub(super) fn opj_tcd_makelayer(
                     }
                     bandno += 1;
                 }
-                resno += 1;
             }
-            compno += 1;
         }
+        tcd.tcd_image.tiles.distolayer[layno as usize] = distolayer;
         layer_allocation_is_same
     }
 }
@@ -187,8 +159,6 @@ pub(super) fn opj_tcd_makelayer_fixed(
     mut final_0: OPJ_UINT32,
 ) {
     unsafe {
-        let mut compno: OPJ_UINT32 = 0;
-        let mut resno: OPJ_UINT32 = 0;
         let mut bandno: OPJ_UINT32 = 0;
         let mut precno: OPJ_UINT32 = 0;
         let mut cblkno: OPJ_UINT32 = 0;
@@ -202,24 +172,24 @@ pub(super) fn opj_tcd_makelayer_fixed(
         let mut k: OPJ_UINT32 = 0;
         let mut cp = tcd.cp;
         let mut tcd_tcp = tcd.tcp;
-        compno = 0 as OPJ_UINT32;
-        while compno < tcd.tcd_image.tiles.numcomps {
-            let mut tilec: *mut opj_tcd_tilecomp_t =
-                &mut *tcd.tcd_image.tiles.comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
+        let image_comps = (*(*tcd).image).comps().unwrap_or(&[]);
+        let tile_comps_fixed = tcd.tcd_image.tiles.comps_slice_mut();
+        for (compno, tilec) in tile_comps_fixed.iter_mut().enumerate() {
+            let image_comp = &image_comps[compno];
             i = 0 as OPJ_UINT32;
             while i < (*tcd_tcp).numlayers {
                 j = 0 as OPJ_UINT32;
-                while j < (*tilec).numresolutions {
+                while j < tilec.numresolutions {
                     k = 0 as OPJ_UINT32;
                     while k < 3u32 {
                         matrice[i as usize][j as usize][k as usize] =
                             ((*cp).m_specific_param.enc().m_matrice[i
-                                .wrapping_mul((*tilec).numresolutions)
+                                .wrapping_mul(tilec.numresolutions)
                                 .wrapping_mul(3u32)
                                 .wrapping_add(j.wrapping_mul(3u32))
                                 .wrapping_add(k)
                                 as usize] as OPJ_FLOAT32
-                                * ((*(*(*tcd).image).comps.offset(compno as isize)).prec
+                                * (image_comp.prec
                                     as core::ffi::c_double
                                     / 16.0f64) as OPJ_FLOAT32)
                                 as OPJ_INT32;
@@ -229,35 +199,21 @@ pub(super) fn opj_tcd_makelayer_fixed(
                 }
                 i += 1;
             }
-            resno = 0 as OPJ_UINT32;
-            while resno < (*tilec).numresolutions {
-                let mut res: *mut opj_tcd_resolution_t =
-                    &mut *(*tilec).resolutions.offset(resno as isize) as *mut opj_tcd_resolution_t;
+            for (resno, res) in tilec.resolutions_slice_mut().iter_mut().enumerate() {
                 bandno = 0 as OPJ_UINT32;
-                while bandno < (*res).numbands {
-                    let mut band: *mut opj_tcd_band_t =
-                        &mut *(*res).bands.as_mut_ptr().offset(bandno as isize)
-                            as *mut opj_tcd_band_t;
+                while bandno < res.numbands {
+                    let band = &mut res.bands[bandno as usize];
                     /* Skip empty bands */
-                    if opj_tcd_is_band_empty(band) == 0 {
+                    if opj_tcd_is_band_empty(band as *mut opj_tcd_band_t) == 0 {
                         precno = 0 as OPJ_UINT32; /* number of bit-plan equal to zero */
-                        while precno < (*res).pw.wrapping_mul((*res).ph) {
-                            let mut prc: *mut opj_tcd_precinct_t =
-                                &mut *(*band).precincts.offset(precno as isize)
-                                    as *mut opj_tcd_precinct_t;
+                        while precno < band.precincts_slice_mut().len() as OPJ_UINT32 {
+                            let prc = &mut band.precincts_slice_mut()[precno as usize];
                             cblkno = 0 as OPJ_UINT32;
-                            while cblkno < (*prc).cw.wrapping_mul((*prc).ch) {
-                                let mut cblk: *mut opj_tcd_cblk_enc_t =
-                                    &mut *(*prc).cblks.enc.offset(cblkno as isize)
-                                        as *mut opj_tcd_cblk_enc_t;
-                                let mut layer: *mut opj_tcd_layer_t =
-                                    &mut *(*cblk).layers.offset(layno as isize)
-                                        as *mut opj_tcd_layer_t;
+                            while cblkno < prc.enc_cblks_slice_mut().len() as OPJ_UINT32 {
+                                let cblk = &mut prc.enc_cblks_slice_mut()[cblkno as usize];
                                 let mut n: OPJ_UINT32 = 0;
-                                let mut imsb = (*(*(*tcd).image).comps.offset(compno as isize))
-                                    .prec
-                                    .wrapping_sub((*cblk).numbps)
-                                    as OPJ_INT32;
+                                let mut imsb =
+                                    image_comp.prec.wrapping_sub(cblk.numbps) as OPJ_INT32;
                                 /* Correction of the matrix of coefficient to include the IMSB information */
                                 if layno == 0u32 {
                                     value =
@@ -288,52 +244,56 @@ pub(super) fn opj_tcd_makelayer_fixed(
                                     }
                                 } /* compno */
                                 if layno == 0u32 {
-                                    (*cblk).numpassesinlayers = 0 as OPJ_UINT32
+                                    cblk.numpassesinlayers = 0 as OPJ_UINT32
                                 } /* resno */
-                                n = (*cblk).numpassesinlayers;
-                                if (*cblk).numpassesinlayers == 0u32 {
+                                n = cblk.numpassesinlayers;
+                                if cblk.numpassesinlayers == 0u32 {
                                     if value != 0i32 {
                                         n = (3u32)
                                             .wrapping_mul(value as OPJ_UINT32)
                                             .wrapping_sub(2u32)
-                                            .wrapping_add((*cblk).numpassesinlayers)
+                                            .wrapping_add(cblk.numpassesinlayers)
                                     } else {
-                                        n = (*cblk).numpassesinlayers
+                                        n = cblk.numpassesinlayers
                                     }
                                 } else {
                                     n = (3u32)
                                         .wrapping_mul(value as OPJ_UINT32)
-                                        .wrapping_add((*cblk).numpassesinlayers)
+                                        .wrapping_add(cblk.numpassesinlayers)
                                 }
-                                (*layer).numpasses = n.wrapping_sub((*cblk).numpassesinlayers);
-                                if (*layer).numpasses != 0 {
-                                    if (*cblk).numpassesinlayers == 0u32 {
-                                        (*layer).len =
-                                            (*(*cblk).passes.offset(n.wrapping_sub(1u32) as isize))
-                                                .rate;
-                                        (*layer).data = (*cblk).data
+                                let prev_layer_passes = cblk.numpassesinlayers;
+                                let data_ptr = cblk.data;
+                                let layer_pass_count = n.wrapping_sub(prev_layer_passes);
+                                let pass_window = if layer_pass_count == 0 {
+                                    None
+                                } else {
+                                    let passes = cblk.passes_slice();
+                                    let last = &passes[n.wrapping_sub(1u32) as usize];
+                                    let prev = if prev_layer_passes == 0 {
+                                        None
                                     } else {
-                                        (*layer).len =
-                                            (*(*cblk).passes.offset(n.wrapping_sub(1u32) as isize))
-                                                .rate
-                                                .wrapping_sub(
-                                                    (*(*cblk).passes.offset(
-                                                        (*cblk).numpassesinlayers.wrapping_sub(1u32)
-                                                            as isize,
-                                                    ))
-                                                    .rate,
-                                                );
-                                        (*layer).data = (*cblk).data.offset(
-                                            (*(*cblk).passes.offset(
-                                                (*cblk).numpassesinlayers.wrapping_sub(1u32)
-                                                    as isize,
-                                            ))
-                                            .rate
-                                                as isize,
+                                        Some(
+                                            passes
+                                                [prev_layer_passes.wrapping_sub(1u32) as usize]
+                                                .rate,
                                         )
+                                    };
+                                    Some((last.rate, prev.unwrap_or(0)))
+                                };
+                                let layer = &mut cblk.layers_slice_mut()[layno as usize];
+                                layer.numpasses = layer_pass_count;
+                                if layer.numpasses != 0 {
+                                    let (last_rate, prev_rate) =
+                                        pass_window.expect("non-empty layer has pass window");
+                                    if prev_layer_passes == 0u32 {
+                                        layer.len = last_rate;
+                                        layer.data = data_ptr;
+                                    } else {
+                                        layer.len = last_rate.wrapping_sub(prev_rate);
+                                        layer.data = data_ptr.offset(prev_rate as isize)
                                     }
                                     if final_0 != 0 {
-                                        (*cblk).numpassesinlayers = n
+                                        cblk.numpassesinlayers = n
                                     }
                                 }
                                 cblkno += 1;
@@ -343,9 +303,7 @@ pub(super) fn opj_tcd_makelayer_fixed(
                     }
                     bandno += 1;
                 }
-                resno += 1;
             }
-            compno += 1;
         }
     }
 }
@@ -363,7 +321,6 @@ pub(super) fn opj_tcd_rateallocate(
     mut p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
     unsafe {
-        let mut compno: OPJ_UINT32 = 0;
         let mut resno: OPJ_UINT32 = 0;
         let mut bandno: OPJ_UINT32 = 0;
         let mut precno: OPJ_UINT32 = 0;
@@ -379,59 +336,42 @@ pub(super) fn opj_tcd_rateallocate(
         let mut tcd_tcp = tcd.tcp;
         min = 1.797_693_134_862_315_7e308_f64;
         max = 0 as OPJ_FLOAT64;
-        tcd.tcd_image.tiles.numpix = 0i32;
-        compno = 0 as OPJ_UINT32;
-        while compno < tcd.tcd_image.tiles.numcomps {
-            let mut tilec: *mut opj_tcd_tilecomp_t =
-                &mut *tcd.tcd_image.tiles.comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
-            (*tilec).numpix = 0i32;
+        let mut total_numpix = 0i32;
+        let tile_comps_ra = tcd.tcd_image.tiles.comps_slice_mut();
+        for (compno, tilec) in tile_comps_ra.iter_mut().enumerate() {
+            tilec.numpix = 0i32;
+            let mut comp_numpix = 0i32;
             resno = 0 as OPJ_UINT32;
-            while resno < (*tilec).numresolutions {
-                let mut res: *mut opj_tcd_resolution_t =
-                    &mut *(*tilec).resolutions.offset(resno as isize) as *mut opj_tcd_resolution_t;
+            while resno < tilec.numresolutions {
+                let res = &mut tilec.resolutions_slice_mut()[resno as usize];
                 bandno = 0 as OPJ_UINT32;
-                while bandno < (*res).numbands {
-                    let mut band: *mut opj_tcd_band_t =
-                        &mut *(*res).bands.as_mut_ptr().offset(bandno as isize)
-                            as *mut opj_tcd_band_t;
+                while bandno < res.numbands {
+                    let band = &mut res.bands[bandno as usize];
                     /* bandno */
                     /* precno */
                     /* Skip empty bands */
-                    if opj_tcd_is_band_empty(band) == 0 {
+                    if opj_tcd_is_band_empty(band as *mut opj_tcd_band_t) == 0 {
                         precno = 0 as OPJ_UINT32;
-                        while precno < (*res).pw.wrapping_mul((*res).ph) {
-                            let mut prc: *mut opj_tcd_precinct_t =
-                                &mut *(*band).precincts.offset(precno as isize)
-                                    as *mut opj_tcd_precinct_t;
+                        while precno < band.precincts_slice_mut().len() as OPJ_UINT32 {
+                            let prc = &mut band.precincts_slice_mut()[precno as usize];
                             cblkno = 0 as OPJ_UINT32;
-                            while cblkno < (*prc).cw.wrapping_mul((*prc).ch) {
-                                let mut cblk: *mut opj_tcd_cblk_enc_t =
-                                    &mut *(*prc).cblks.enc.offset(cblkno as isize)
-                                        as *mut opj_tcd_cblk_enc_t;
+                            while cblkno < prc.enc_cblks_slice_mut().len() as OPJ_UINT32 {
+                                let cblk = &mut prc.enc_cblks_slice_mut()[cblkno as usize];
                                 /* cbklno */
                                 passno = 0 as OPJ_UINT32; /* passno */
-                                while passno < (*cblk).totalpasses {
-                                    let mut pass: *mut opj_tcd_pass_t =
-                                        &mut *(*cblk).passes.offset(passno as isize)
-                                            as *mut opj_tcd_pass_t;
+                                while passno < cblk.totalpasses {
+                                    let passes = cblk.passes_slice();
+                                    let pass = &passes[passno as usize];
                                     let mut dr: OPJ_INT32 = 0;
                                     let mut dd: OPJ_FLOAT64 = 0.;
                                     let mut rdslope: OPJ_FLOAT64 = 0.;
                                     if passno == 0u32 {
-                                        dr = (*pass).rate as OPJ_INT32;
-                                        dd = (*pass).distortiondec
+                                        dr = pass.rate as OPJ_INT32;
+                                        dd = pass.distortiondec
                                     } else {
-                                        dr = (*pass).rate.wrapping_sub(
-                                            (*(*cblk)
-                                                .passes
-                                                .offset(passno.wrapping_sub(1u32) as isize))
-                                            .rate,
-                                        ) as OPJ_INT32;
-                                        dd = (*pass).distortiondec
-                                            - (*(*cblk)
-                                                .passes
-                                                .offset(passno.wrapping_sub(1u32) as isize))
-                                            .distortiondec
+                                        let prev = &passes[passno.wrapping_sub(1u32) as usize];
+                                        dr = pass.rate.wrapping_sub(prev.rate) as OPJ_INT32;
+                                        dd = pass.distortiondec - prev.distortiondec
                                     }
                                     if dr != 0i32 {
                                         rdslope = dd / dr as core::ffi::c_double;
@@ -446,10 +386,9 @@ pub(super) fn opj_tcd_rateallocate(
                                 }
 
                                 {
-                                    let cblk_pix_count =
-                                        ((*cblk).x1 - (*cblk).x0) * ((*cblk).y1 - (*cblk).y0);
-                                    tcd.tcd_image.tiles.numpix += cblk_pix_count;
-                                    (*tilec).numpix += cblk_pix_count;
+                                    let cblk_pix_count = (cblk.x1 - cblk.x0) * (cblk.y1 - cblk.y0);
+                                    total_numpix += cblk_pix_count;
+                                    comp_numpix += cblk_pix_count;
                                 }
                                 cblkno += 1;
                             }
@@ -460,16 +399,17 @@ pub(super) fn opj_tcd_rateallocate(
                 }
                 resno += 1;
             }
+            tilec.numpix = comp_numpix;
             maxSE += (((1i32) << (*(*(*tcd).image).comps.offset(compno as isize)).prec)
                 as OPJ_FLOAT64
                 - 1.0f64)
                 * (((1i32) << (*(*(*tcd).image).comps.offset(compno as isize)).prec)
                     as OPJ_FLOAT64
                     - 1.0f64)
-                * (*tilec).numpix as OPJ_FLOAT64;
-            compno += 1;
+                * tilec.numpix as OPJ_FLOAT64;
         }
 
+        tcd.tcd_image.tiles.numpix = total_numpix;
         /* index file */
         if !cstr_info.is_null() {
             let mut tile_info: *mut opj_tile_info_t =

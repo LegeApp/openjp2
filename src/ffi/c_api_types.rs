@@ -350,12 +350,7 @@ impl opj_cparameters_t {
         }
     }
 
-    pub fn set_MCT(
-        &mut self,
-        encoding_matrix: &[f32],
-        dc_shift: &[i32],
-        nb_comps: u32,
-    ) -> bool {
+    pub fn set_MCT(&mut self, encoding_matrix: &[f32], dc_shift: &[i32], nb_comps: u32) -> bool {
         let nb = nb_comps as usize;
         if encoding_matrix.len() != nb.saturating_mul(nb) || dc_shift.len() != nb {
             return false;

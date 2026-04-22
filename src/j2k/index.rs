@@ -690,8 +690,7 @@ pub(crate) fn j2k_get_cstr_index(mut p_j2k: &mut opj_j2k) -> *mut opj_codestream
 
         // Clone main-header markers
         if !(*src).marker.is_null() && (*src).marknum > 0 {
-            let marker_slice =
-                core::slice::from_raw_parts((*src).marker, (*src).marknum as usize);
+            let marker_slice = core::slice::from_raw_parts((*src).marker, (*src).marknum as usize);
             let mut markers = marker_slice.to_vec();
             idx.marker = markers.as_mut_ptr();
             core::mem::forget(markers);
@@ -715,10 +714,8 @@ pub(crate) fn j2k_get_cstr_index(mut p_j2k: &mut opj_j2k) -> *mut opj_codestream
 
                 // Clone tile markers
                 if !src_tile.marker.is_null() && src_tile.marknum > 0 {
-                    let mk_slice = core::slice::from_raw_parts(
-                        src_tile.marker,
-                        src_tile.marknum as usize,
-                    );
+                    let mk_slice =
+                        core::slice::from_raw_parts(src_tile.marker, src_tile.marknum as usize);
                     let mut mk_vec = mk_slice.to_vec();
                     dst_tile.marker = mk_vec.as_mut_ptr();
                     core::mem::forget(mk_vec);
@@ -726,10 +723,8 @@ pub(crate) fn j2k_get_cstr_index(mut p_j2k: &mut opj_j2k) -> *mut opj_codestream
 
                 // Clone tile-part index
                 if !src_tile.tp_index.is_null() && src_tile.nb_tps > 0 {
-                    let tp_slice = core::slice::from_raw_parts(
-                        src_tile.tp_index,
-                        src_tile.nb_tps as usize,
-                    );
+                    let tp_slice =
+                        core::slice::from_raw_parts(src_tile.tp_index, src_tile.nb_tps as usize);
                     let mut tp_vec = tp_slice.to_vec();
                     dst_tile.tp_index = tp_vec.as_mut_ptr();
                     core::mem::forget(tp_vec);
@@ -775,4 +770,3 @@ pub(super) fn opj_j2k_allocate_tile_element_cstr_index(mut p_j2k: &mut opj_j2k) 
         1i32
     }
 }
-

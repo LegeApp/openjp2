@@ -31,33 +31,31 @@ pub(crate) fn opj_tcd_is_subband_area_of_interest(
         } else {
             3i32
         } as OPJ_UINT32;
-        let mut tilec: *mut opj_tcd_tilecomp_t =
-            &mut *tcd.tcd_image.tiles.comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
-        let mut image_comp: *mut opj_image_comp_t =
-            &mut *(*(*tcd).image).comps.offset(compno as isize) as *mut opj_image_comp_t;
+        let tilec = &mut tcd.tcd_image.tiles.comps_slice_mut()[compno as usize];
+        let image_comp = &mut (*(*tcd).image).comps_mut().unwrap_or(&mut [])[compno as usize];
         /* Compute the intersection of the area of interest, expressed in tile coordinates */
         /* with the tile coordinates */
         let mut tcx0 = opj_uint_max(
-            (*tilec).x0 as OPJ_UINT32,
-            opj_uint_ceildiv((*tcd).win_x0, (*image_comp).dx),
+            tilec.x0 as OPJ_UINT32,
+            opj_uint_ceildiv((*tcd).win_x0, image_comp.dx),
         );
         let mut tcy0 = opj_uint_max(
-            (*tilec).y0 as OPJ_UINT32,
-            opj_uint_ceildiv((*tcd).win_y0, (*image_comp).dy),
+            tilec.y0 as OPJ_UINT32,
+            opj_uint_ceildiv((*tcd).win_y0, image_comp.dy),
         );
         let mut tcx1 = opj_uint_min(
-            (*tilec).x1 as OPJ_UINT32,
-            opj_uint_ceildiv((*tcd).win_x1, (*image_comp).dx),
+            tilec.x1 as OPJ_UINT32,
+            opj_uint_ceildiv((*tcd).win_x1, image_comp.dx),
         );
         let mut tcy1 = opj_uint_min(
-            (*tilec).y1 as OPJ_UINT32,
-            opj_uint_ceildiv((*tcd).win_y1, (*image_comp).dy),
+            tilec.y1 as OPJ_UINT32,
+            opj_uint_ceildiv((*tcd).win_y1, image_comp.dy),
         );
         /* Compute number of decomposition for this band. See table F-1 */
         let mut nb = if resno == 0u32 {
-            (*tilec).numresolutions.wrapping_sub(1u32)
+            tilec.numresolutions.wrapping_sub(1u32)
         } else {
-            (*tilec).numresolutions.wrapping_sub(resno)
+            tilec.numresolutions.wrapping_sub(resno)
         };
         /* Map above tile-based coordinates to sub-band-based coordinates per */
         /* equation B-15 of the standard */
@@ -133,42 +131,38 @@ pub(super) fn opj_tcd_is_whole_tilecomp_decoding(
     mut compno: OPJ_UINT32,
 ) -> OPJ_BOOL {
     unsafe {
-        let mut tilec: *mut opj_tcd_tilecomp_t =
-            &mut *p_tcd.tcd_image.tiles.comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
-        let mut image_comp: *mut opj_image_comp_t =
-            &mut *(*p_tcd.image).comps.offset(compno as isize) as *mut opj_image_comp_t;
+        let tilec = &mut p_tcd.tcd_image.tiles.comps_slice_mut()[compno as usize];
+        let image_comp = &mut (*p_tcd.image).comps_mut().unwrap_or(&mut [])[compno as usize];
         /* Compute the intersection of the area of interest, expressed in tile coordinates */
         /* with the tile coordinates */
         let mut tcx0 = opj_uint_max(
-            (*tilec).x0 as OPJ_UINT32,
-            opj_uint_ceildiv(p_tcd.win_x0, (*image_comp).dx),
+            tilec.x0 as OPJ_UINT32,
+            opj_uint_ceildiv(p_tcd.win_x0, image_comp.dx),
         );
         let mut tcy0 = opj_uint_max(
-            (*tilec).y0 as OPJ_UINT32,
-            opj_uint_ceildiv(p_tcd.win_y0, (*image_comp).dy),
+            tilec.y0 as OPJ_UINT32,
+            opj_uint_ceildiv(p_tcd.win_y0, image_comp.dy),
         );
         let mut tcx1 = opj_uint_min(
-            (*tilec).x1 as OPJ_UINT32,
-            opj_uint_ceildiv(p_tcd.win_x1, (*image_comp).dx),
+            tilec.x1 as OPJ_UINT32,
+            opj_uint_ceildiv(p_tcd.win_x1, image_comp.dx),
         );
         let mut tcy1 = opj_uint_min(
-            (*tilec).y1 as OPJ_UINT32,
-            opj_uint_ceildiv(p_tcd.win_y1, (*image_comp).dy),
+            tilec.y1 as OPJ_UINT32,
+            opj_uint_ceildiv(p_tcd.win_y1, image_comp.dy),
         );
-        let mut shift = (*tilec)
-            .numresolutions
-            .wrapping_sub((*tilec).minimum_num_resolutions);
+        let mut shift = tilec.numresolutions.wrapping_sub(tilec.minimum_num_resolutions);
         /* Tolerate small margin within the reduced resolution factor to consider if */
         /* the whole tile path must be taken */
-        (tcx0 >= (*tilec).x0 as OPJ_UINT32
-            && tcy0 >= (*tilec).y0 as OPJ_UINT32
-            && tcx1 <= (*tilec).x1 as OPJ_UINT32
-            && tcy1 <= (*tilec).y1 as OPJ_UINT32
+        (tcx0 >= tilec.x0 as OPJ_UINT32
+            && tcy0 >= tilec.y0 as OPJ_UINT32
+            && tcx1 <= tilec.x1 as OPJ_UINT32
+            && tcy1 <= tilec.y1 as OPJ_UINT32
             && (shift >= 32u32
-                || tcx0.wrapping_sub((*tilec).x0 as OPJ_UINT32) >> shift == 0u32
-                    && tcy0.wrapping_sub((*tilec).y0 as OPJ_UINT32) >> shift == 0u32
-                    && ((*tilec).x1 as OPJ_UINT32).wrapping_sub(tcx1) >> shift == 0u32
-                    && ((*tilec).y1 as OPJ_UINT32).wrapping_sub(tcy1) >> shift == 0u32))
+                || tcx0.wrapping_sub(tilec.x0 as OPJ_UINT32) >> shift == 0u32
+                    && tcy0.wrapping_sub(tilec.y0 as OPJ_UINT32) >> shift == 0u32
+                    && (tilec.x1 as OPJ_UINT32).wrapping_sub(tcx1) >> shift == 0u32
+                    && (tilec.y1 as OPJ_UINT32).wrapping_sub(tcy1) >> shift == 0u32))
             as core::ffi::c_int
     }
 }

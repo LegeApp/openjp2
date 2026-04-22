@@ -1,6 +1,6 @@
+use super::luts::*;
 use crate::event::*;
 use crate::openjpeg::*;
-use super::luts::*;
 use crate::tier1::opj_t1_t;
 
 #[cfg(feature = "profiler")]
@@ -144,16 +144,10 @@ unsafe fn decode_cblk_impl(
     /* numbps = Mb + 1 - zero_bplanes, Mb = Kmax, zero_bplanes = missing_msbs */
     /* Compute whole codeblock length from chunk lengths */
     cblk_len = 0 as OPJ_UINT32;
-    let mut i: OPJ_UINT32 = 0;
-    i = 0 as OPJ_UINT32;
-    while i < (*cblk).numchunks {
-        cblk_len = (cblk_len as core::ffi::c_uint)
-            .wrapping_add((*(*cblk).chunks.offset(i as isize)).len)
-            as OPJ_UINT32;
-        i += 1;
+    for chunk in (*cblk).active_chunks().iter() {
+        cblk_len = (cblk_len as core::ffi::c_uint).wrapping_add(chunk.len) as OPJ_UINT32;
     }
     if (*cblk).numchunks > 1u32 || t1.mustuse_cblkdatabuffer != 0 {
-        let mut i_0: OPJ_UINT32 = 0;
         /* Allocate temporary memory if needed */
         let needed = cblk_len as usize;
         if t1.cblkdatabuffer.len() < needed {
@@ -163,20 +157,16 @@ unsafe fn decode_cblk_impl(
         /* Concatenate all chunks */
         cblkdata = t1.cblkdatabuffer.as_mut_ptr();
         cblk_len = 0 as OPJ_UINT32;
-        i_0 = 0 as OPJ_UINT32;
-        while i_0 < (*cblk).numchunks {
+        for chunk in (*cblk).active_chunks().iter() {
             memcpy(
                 cblkdata.offset(cblk_len as isize) as *mut core::ffi::c_void,
-                (*(*cblk).chunks.offset(i_0 as isize)).data as *const core::ffi::c_void,
-                (*(*cblk).chunks.offset(i_0 as isize)).len as usize,
+                chunk.data as *const core::ffi::c_void,
+                chunk.len as usize,
             );
-            cblk_len = (cblk_len as core::ffi::c_uint)
-                .wrapping_add((*(*cblk).chunks.offset(i_0 as isize)).len)
-                as OPJ_UINT32;
-            i_0 += 1;
+            cblk_len = (cblk_len as core::ffi::c_uint).wrapping_add(chunk.len) as OPJ_UINT32;
         }
     } else if (*cblk).numchunks == 1u32 {
-        cblkdata = (*(*cblk).chunks.offset(0)).data
+        cblkdata = (*cblk).active_chunks()[0].data
     } else {
         /* Not sure if that can happen in practice, but avoid Coverity to */
         /* think we will dereference a null cblkdta pointer */

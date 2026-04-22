@@ -1,6 +1,6 @@
 use crate::event::*;
-use crate::j2k::*;
 use crate::foundation::math::*;
+use crate::j2k::*;
 use crate::openjpeg::*;
 
 pub type T2_MODE = core::ffi::c_uint;

@@ -1,6 +1,6 @@
+mod packet_len;
 mod t2_decode;
 mod t2_encode;
-mod packet_len;
 mod t2_types;
 
 // Re-export public API used by callers (tcd/decode.rs, tcd/encode.rs, tcd/rate_alloc.rs)

@@ -11,7 +11,7 @@ mod packet_iter;
 // Safe iterator API (`crate::pi::…`); not referenced inside this crate yet besides unit tests.
 #[allow(unused_imports)]
 pub use packet_iter::{
-    IncludeMap, Packet, PacketCoord, PacketIterConfig, PacketIterator, PacketIterState,
-    PacketProgressionOrder, PiComponent, PiError, PiResolution, PocWindow, TileWindow,
-    validate_poc,
+    validate_poc, IncludeMap, Packet, PacketCoord, PacketIterConfig, PacketIterState,
+    PacketIterator, PacketProgressionOrder, PiComponent, PiError, PiResolution, PocWindow,
+    TileWindow,
 };

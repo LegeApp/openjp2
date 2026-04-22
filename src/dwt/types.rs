@@ -1,38 +1,5 @@
 use crate::openjpeg::*;
 
-extern "C" {
-    pub(super) fn floor(_: core::ffi::c_double) -> core::ffi::c_double;
-
-    pub(super) fn memcpy(
-        _: *mut core::ffi::c_void,
-        _: *const core::ffi::c_void,
-        _: usize,
-    ) -> *mut core::ffi::c_void;
-}
-
-pub type opj_encode_and_deinterleave_h_one_row_fnptr_type = Option<
-    unsafe extern "C" fn(
-        _: *mut core::ffi::c_void,
-        _: *mut core::ffi::c_void,
-        _: OPJ_UINT32,
-        _: OPJ_BOOL,
-    ) -> (),
->;
-
-/* Forward transform, for the vertical pass, processing cols columns */
-/* where cols <= NB_ELTS_V8 */
-/* Where void* is a OPJ_INT32* for 5x3 and OPJ_FLOAT32* for 9x7 */
-pub type opj_encode_and_deinterleave_v_fnptr_type = Option<
-    unsafe extern "C" fn(
-        _: *mut core::ffi::c_void,
-        _: *mut core::ffi::c_void,
-        _: OPJ_UINT32,
-        _: OPJ_BOOL,
-        _: OPJ_UINT32,
-        _: OPJ_UINT32,
-    ) -> (),
->;
-
 /* * @name Local data structures */
 /*@{*/
 
@@ -172,17 +139,15 @@ impl<'a> DwtBuf<'a> {
                     let ss_curr = self.ss__idx(i);
                     let ss_next = self.ss__idx(i + 1);
                     let d = self.d_idx(i);
-                    self.buf[d] = self.buf[d].wrapping_sub(
-                        (self.buf[ss_curr] + self.buf[ss_next] + 2) >> 2,
-                    );
+                    self.buf[d] =
+                        self.buf[d].wrapping_sub((self.buf[ss_curr] + self.buf[ss_next] + 2) >> 2);
                 }
                 for i in win_h_x0..win_h_x1 {
                     let dd_curr = self.dd__idx(i);
                     let dd_prev = self.dd__idx(i - 1);
                     let s = self.s_idx(i);
-                    self.buf[s] = self.buf[s].wrapping_add(
-                        (self.buf[dd_curr] + self.buf[dd_prev]) >> 1,
-                    );
+                    self.buf[s] =
+                        self.buf[s].wrapping_add((self.buf[dd_curr] + self.buf[dd_prev]) >> 1);
                 }
             }
         }
@@ -277,56 +242,233 @@ pub union opj_v8_t {
     pub f: [OPJ_FLOAT32; NB_ELTS_V8 as usize],
 }
 
-pub type opj_v8dwt_t = v8dwt_local;
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct v8dwt_local {
-    pub wavelet: *mut opj_v8_t,
+/// Borrowed packed scratch buffer for the irreversible 9-7 inverse DWT.
+///
+/// The packed layout stores low/high coefficients in alternating group slots:
+/// low band at `cas + 2*i`, high band at `(1-cas) + 2*i`. Each group contains
+/// `NB_ELTS_V8` lanes used either for row blocks or column blocks.
+pub(super) struct V8DwtBufMut<'a> {
+    pub wavelet: &'a mut [opj_v8_t],
     /// number of elements in high pass band
-    pub dn: OPJ_INT32,
+    pub dn: i32,
     /// number of elements in low pass band
-    pub sn: OPJ_INT32,
+    pub sn: i32,
     /// 0 = start on even coord, 1 = start on odd coord
-    pub cas: OPJ_INT32,
+    pub cas: i32,
     /// start coord in low pass band
-    pub win_l_x0: OPJ_UINT32,
+    pub win_l_x0: u32,
     /// end coord in low pass band
-    pub win_l_x1: OPJ_UINT32,
+    pub win_l_x1: u32,
     /// start coord in high pass band
-    pub win_h_x0: OPJ_UINT32,
+    pub win_h_x0: u32,
     /// end coord in high pass band
-    pub win_h_x1: OPJ_UINT32,
+    pub win_h_x1: u32,
+}
+
+impl<'a> V8DwtBufMut<'a> {
+    pub fn new(wavelet: &'a mut [opj_v8_t], sn: i32, dn: i32, cas: i32) -> Self {
+        Self {
+            wavelet,
+            dn,
+            sn,
+            cas,
+            win_l_x0: 0,
+            win_l_x1: sn as u32,
+            win_h_x0: 0,
+            win_h_x1: dn as u32,
+        }
+    }
+
+    pub fn with_windows(
+        mut self,
+        win_l_x0: u32,
+        win_l_x1: u32,
+        win_h_x0: u32,
+        win_h_x1: u32,
+    ) -> Self {
+        self.win_l_x0 = win_l_x0;
+        self.win_l_x1 = win_l_x1;
+        self.win_h_x0 = win_h_x0;
+        self.win_h_x1 = win_h_x1;
+        self
+    }
+
+    pub fn scratch_groups(max_len: usize) -> Option<usize> {
+        max_len.checked_mul(2)
+    }
+
+    #[inline(always)]
+    pub fn group_mut(&mut self, group: usize) -> &mut [OPJ_FLOAT32; NB_ELTS_V8 as usize] {
+        unsafe { &mut self.wavelet[group].f }
+    }
+
+    #[inline(always)]
+    pub fn sample_group_mut(&mut self, sample: u32) -> &mut [OPJ_FLOAT32; NB_ELTS_V8 as usize] {
+        self.group_mut(sample as usize)
+    }
+
+    #[inline(always)]
+    pub fn band_group_mut(
+        &mut self,
+        low_band: bool,
+        sample: u32,
+    ) -> &mut [OPJ_FLOAT32; NB_ELTS_V8 as usize] {
+        let group = if low_band {
+            self.cas as usize + 2 * sample as usize
+        } else {
+            (1 - self.cas) as usize + 2 * sample as usize
+        };
+        self.group_mut(group)
+    }
+}
+
+/// View over a tile component for DWT operations
+pub struct DwtTileCompView<'a> {
+    pub x0: u32,
+    pub y0: u32,
+    pub x1: u32,
+    pub y1: u32,
+    /// Partial-decode window bounds (tile-resolution coordinates)
+    pub win_x0: u32,
+    pub win_y0: u32,
+    pub win_x1: u32,
+    pub win_y1: u32,
+    pub num_resolutions: u32,
+    pub resolutions: &'a [opj_tcd_resolution_t],
+}
+
+impl<'a> DwtTileCompView<'a> {
+    /// Returns the last resolution entry, which has the full decoded dimensions
+    pub(super) fn max_resolution(&self) -> &opj_tcd_resolution_t {
+        &self.resolutions[self.resolutions.len() - 1]
+    }
+}
+
+/// View for 5-3 integer DWT encode
+pub struct DwtTileCompI32View<'a> {
+    pub tile: DwtTileCompView<'a>,
+    pub data: &'a mut [i32],
+}
+
+/// View for 9-7 real DWT encode
+pub struct DwtTileCompF32View<'a> {
+    pub tile: DwtTileCompView<'a>,
+    pub data: &'a mut [f32],
+}
+
+/// View for 5-3 integer DWT decode
+pub struct DwtDecodeI32View<'a> {
+    pub tile: DwtTileCompView<'a>,
+    /// Full tile data (whole-tile decode writes here)
+    pub data: &'a mut [i32],
+    /// Windowed output buffer (partial-decode writes here)
+    pub data_win: &'a mut [i32],
+}
+
+/// View for 9-7 real DWT decode
+pub struct DwtDecodeF32View<'a> {
+    pub tile: DwtTileCompView<'a>,
+    /// Full tile data (whole-tile decode writes here)
+    pub data: &'a mut [f32],
+    /// Windowed output buffer (partial-decode writes here)
+    pub data_win: &'a mut [i32],
 }
 
 /* From table F.4 from the standard */
-pub(super) const opj_dwt_alpha: f32 = -1.586_134_3;
-pub(super) const opj_dwt_beta: f32 = -0.052980118;
-pub(super) const opj_dwt_gamma: f32 = 0.882_911_1;
-pub(super) const opj_dwt_delta: f32 = 0.443_506_87;
-pub(super) const opj_K: f32 = 1.230_174_1;
-pub(super) const opj_invK: f32 = 1.0 / 1.230_174_1;
+pub(super) const dwt_alpha: f32 = -1.586_134_3;
+pub(super) const dwt_beta: f32 = -0.052980118;
+pub(super) const dwt_gamma: f32 = 0.882_911_1;
+pub(super) const dwt_delta: f32 = 0.443_506_87;
+pub(super) const dwt_K: f32 = 1.230_174_1;
+pub(super) const dwt_invK: f32 = 1.0 / 1.230_174_1;
 
+/// Safe wrapper: get max resolution from a slice
+pub(super) fn dwt_max_resolution_slice(resolutions: &[opj_tcd_resolution_t]) -> u32 {
+    let mut max_resolution = 0u32;
+    for resolution in resolutions.iter().skip(1) {
+        let width = (resolution.x1 - resolution.x0) as u32;
+        let height = (resolution.y1 - resolution.y0) as u32;
+        max_resolution = max_resolution.max(width).max(height);
+    }
+    max_resolution
+}
 
+/// Get the span (width, height) of a resolution
+pub(super) fn resolution_span(resolution: &opj_tcd_resolution_t) -> (usize, usize) {
+    (
+        (resolution.x1 - resolution.x0) as usize,
+        (resolution.y1 - resolution.y0) as usize,
+    )
+}
 
-pub(super) fn opj_dwt_max_resolution(mut r: *mut opj_tcd_resolution_t, mut i: OPJ_UINT32) -> OPJ_UINT32 {
-    unsafe {
-        let mut mr = 0 as OPJ_UINT32;
-        let mut w: OPJ_UINT32 = 0;
-        loop {
-            i = i.wrapping_sub(1);
-            if i == 0 {
-                break;
-            }
-            r = r.offset(1);
-            w = ((*r).x1 - (*r).x0) as OPJ_UINT32;
-            if mr < w {
-                mr = w
-            }
-            w = ((*r).y1 - (*r).y0) as OPJ_UINT32;
-            if mr < w {
-                mr = w
-            }
-        }
-        mr
+/// Constructor for 5-3 integer DWT encode view
+pub(crate) fn make_dwt_encode_i32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t) -> DwtTileCompI32View<'a> {
+    let x0 = tilec.x0 as u32;
+    let y0 = tilec.y0 as u32;
+    let x1 = tilec.x1 as u32;
+    let y1 = tilec.y1 as u32;
+    let win_x0 = tilec.win_x0;
+    let win_y0 = tilec.win_y0;
+    let win_x1 = tilec.win_x1;
+    let win_y1 = tilec.win_y1;
+    let num_resolutions = tilec.numresolutions;
+    let (resolutions, data) = tilec.dwt_encode_parts_i32();
+    DwtTileCompI32View {
+        tile: DwtTileCompView { x0, y0, x1, y1, win_x0, win_y0, win_x1, win_y1, num_resolutions, resolutions },
+        data,
+    }
+}
+
+/// Constructor for 9-7 real DWT encode view
+pub(crate) fn make_dwt_encode_f32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t) -> DwtTileCompF32View<'a> {
+    let x0 = tilec.x0 as u32;
+    let y0 = tilec.y0 as u32;
+    let x1 = tilec.x1 as u32;
+    let y1 = tilec.y1 as u32;
+    let win_x0 = tilec.win_x0;
+    let win_y0 = tilec.win_y0;
+    let win_x1 = tilec.win_x1;
+    let win_y1 = tilec.win_y1;
+    let num_resolutions = tilec.numresolutions;
+    let (resolutions, data) = tilec.dwt_encode_parts_f32();
+    DwtTileCompF32View {
+        tile: DwtTileCompView { x0, y0, x1, y1, win_x0, win_y0, win_x1, win_y1, num_resolutions, resolutions },
+        data,
+    }
+}
+
+/// Constructor for 5-3 integer DWT decode view
+pub(crate) fn make_dwt_decode_i32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t, numres: u32) -> DwtDecodeI32View<'a> {
+    let x0 = tilec.x0 as u32;
+    let y0 = tilec.y0 as u32;
+    let x1 = tilec.x1 as u32;
+    let y1 = tilec.y1 as u32;
+    let win_x0 = tilec.win_x0;
+    let win_y0 = tilec.win_y0;
+    let win_x1 = tilec.win_x1;
+    let win_y1 = tilec.win_y1;
+    let (resolutions, data, data_win) = tilec.dwt_decode_parts_i32(numres as usize);
+    DwtDecodeI32View {
+        tile: DwtTileCompView { x0, y0, x1, y1, win_x0, win_y0, win_x1, win_y1, num_resolutions: numres, resolutions },
+        data,
+        data_win,
+    }
+}
+
+/// Constructor for 9-7 real DWT decode view
+pub(crate) fn make_dwt_decode_f32_view<'a>(tilec: &'a mut opj_tcd_tilecomp_t, numres: u32) -> DwtDecodeF32View<'a> {
+    let x0 = tilec.x0 as u32;
+    let y0 = tilec.y0 as u32;
+    let x1 = tilec.x1 as u32;
+    let y1 = tilec.y1 as u32;
+    let win_x0 = tilec.win_x0;
+    let win_y0 = tilec.win_y0;
+    let win_x1 = tilec.win_x1;
+    let win_y1 = tilec.win_y1;
+    let (resolutions, data, data_win) = tilec.dwt_decode_parts_f32(numres as usize);
+    DwtDecodeF32View {
+        tile: DwtTileCompView { x0, y0, x1, y1, win_x0, win_y0, win_x1, win_y1, num_resolutions: numres, resolutions },
+        data,
+        data_win,
     }
 }

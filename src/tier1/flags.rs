@@ -32,9 +32,7 @@ impl FlagGrid {
 
         let flags_stride = w.wrapping_add(2) as usize;
         let flags_height = h.wrapping_add(3).wrapping_div(4);
-        let flagslen = flags_height
-            .wrapping_add(2)
-            .wrapping_mul(w.wrapping_add(2)) as usize;
+        let flagslen = flags_height.wrapping_add(2).wrapping_mul(w.wrapping_add(2)) as usize;
 
         self.words.clear();
         self.words.resize(flagslen, 0);
@@ -68,10 +66,7 @@ impl FlagGrid {
 
     #[inline]
     pub(crate) fn word_index_sample(&self, x: u32, y: u32) -> usize {
-        y.wrapping_div(4)
-            .wrapping_add(1) as usize
-            * self.stride
-            + x.wrapping_add(1) as usize
+        y.wrapping_div(4).wrapping_add(1) as usize * self.stride + x.wrapping_add(1) as usize
     }
 
     #[inline]

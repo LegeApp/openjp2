@@ -1,9 +1,9 @@
 use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use std::io::{Read, Write};
 
-use super::*;
 use super::color::{opj_jp2_read_cdef, opj_jp2_read_cmap, opj_jp2_read_colr, opj_jp2_read_pclr};
 use super::header::{opj_jp2_read_bpcc, opj_jp2_read_ihdr};
+use super::*;
 
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Jp2BoxHeader {
@@ -40,7 +40,11 @@ impl Jp2BoxHeader {
     }
 
     /// Reads a box header. The box is the way data is packed inside a jpeg2000 file structure.
-    pub(super) fn read_header<R: Read + ?Sized>(&mut self, reader: &mut R, max_size: usize) -> Jp2Result<()> {
+    pub(super) fn read_header<R: Read + ?Sized>(
+        &mut self,
+        reader: &mut R,
+        max_size: usize,
+    ) -> Jp2Result<()> {
         self.length = reader
             .read_u32::<BigEndian>()
             .map_err(|_| Jp2Error::Truncated("JP2 Box header"))?;
@@ -55,7 +59,9 @@ impl Jp2BoxHeader {
             }
             /* last box */
             if max_size > u32::MAX as usize {
-                return Err(Jp2Error::UnsupportedFeature("Cannot handle box sizes higher than 2^32"));
+                return Err(Jp2Error::UnsupportedFeature(
+                    "Cannot handle box sizes higher than 2^32",
+                ));
             }
             self.length = max_size as u32;
             assert!(self.length as usize == max_size);
@@ -72,7 +78,9 @@ impl Jp2BoxHeader {
                 .map_err(|_| Jp2Error::Truncated("JP2 XLBox header"))?;
             self.header_length += 8;
             if xl_part_size != 0 {
-                return Err(Jp2Error::UnsupportedFeature("Cannot handle box sizes higher than 2^32"));
+                return Err(Jp2Error::UnsupportedFeature(
+                    "Cannot handle box sizes higher than 2^32",
+                ));
             }
             self.length = length;
         }

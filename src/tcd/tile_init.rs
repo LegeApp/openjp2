@@ -1,11 +1,9 @@
 //! Tile initialization and geometry (`opj_tcd_init_tile`).
 
-use crate::foundation::consts::*;
+use crate::coders::tgt::*;
 use crate::event::*;
-use crate::malloc::*;
 use crate::foundation::math::*;
 use crate::openjpeg::*;
-use crate::coders::tgt::*;
 
 extern "C" {
     fn memset(_: *mut core::ffi::c_void, _: core::ffi::c_int, _: usize) -> *mut core::ffi::c_void;
@@ -104,7 +102,7 @@ pub(crate) fn opj_tcd_init(
             p_tcd.tile_comps_owned = None;
         } else {
             let mut v: Vec<opj_tcd_tilecomp_t> = (0..n)
-                .map(|_| core::mem::zeroed::<opj_tcd_tilecomp_t>())
+                .map(|_| opj_tcd_tilecomp_t::default())
                 .collect();
             p_tcd.tcd_image.tiles.comps = v.as_mut_ptr();
             p_tcd.tile_comps_owned = Some(v);
@@ -202,15 +200,11 @@ pub(crate) fn opj_tcd_init_tile(
     mut manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
     unsafe {
-        let mut compno: OPJ_UINT32 = 0;
         let mut resno: OPJ_UINT32 = 0;
         let mut bandno: OPJ_UINT32 = 0;
         let mut precno: OPJ_UINT32 = 0;
         let mut cblkno: OPJ_UINT32 = 0;
         let mut l_cp = std::ptr::null_mut::<opj_cp_t>();
-        let mut l_tccp = std::ptr::null_mut::<opj_tccp_t>();
-        let mut l_tilec = std::ptr::null_mut::<opj_tcd_tilecomp_t>();
-        let mut l_image_comp = std::ptr::null_mut::<opj_image_comp_t>();
         let mut l_res = std::ptr::null_mut::<opj_tcd_resolution_t>();
         let mut l_band = std::ptr::null_mut::<opj_tcd_band_t>();
         let mut l_step_size = std::ptr::null_mut::<opj_stepsize_t>();
@@ -232,26 +226,31 @@ pub(crate) fn opj_tcd_init_tile(
         /* number of precinct for a resolution */
         let mut l_nb_precincts: OPJ_UINT32 = 0;
         /* room needed to store l_nb_precinct precinct for a resolution */
-        let mut l_nb_precinct_size: OPJ_UINT32 = 0;
+        let mut _l_nb_precinct_size: OPJ_UINT32 = 0;
         /* number of code blocks for a precinct*/
         let mut l_nb_code_blocks: OPJ_UINT32 = 0;
         /* room needed to store l_nb_code_blocks code blocks for a precinct*/
-        let mut l_nb_code_blocks_size: OPJ_UINT32 = 0;
+        let mut _l_nb_code_blocks_size: OPJ_UINT32 = 0;
         /* size of data for a tile */
-        let mut l_data_size: OPJ_UINT32 = 0;
+        let mut _l_data_size: OPJ_UINT32 = 0;
         let Some(ptrs) = opj_tcd_init_tile_envelope(p_tcd, p_tile_no, manager) else {
             return 0i32;
         };
         l_cp = ptrs.cp;
-        l_tccp = ptrs.tccp;
-        l_tilec = ptrs.tilec;
-        l_image_comp = ptrs.image_comp;
         _p = ptrs.p;
         _q = ptrs.q;
         /*fprintf(stderr, "Tile border = %d,%d,%d,%d\n", l_tile->x0, l_tile->y0,l_tile->x1,l_tile->y1);*/
         /*tile->numcomps = image->numcomps; */
-        compno = 0 as OPJ_UINT32; /* compno */
-        while compno < p_tcd.tcd_image.tiles.numcomps {
+        let tilec_ptr = p_tcd.tcd_image.tiles.comps_slice_mut().as_mut_ptr();
+        let tccps_ti = &mut (&mut (*ptrs.tcp).tccps)[..p_tcd.tcd_image.tiles.numcomps as usize];
+        let image_comp_ptr = (*p_tcd.image)
+            .comps_mut()
+            .map(|comps| comps.as_mut_ptr())
+            .unwrap_or(std::ptr::null_mut());
+        for (compno, tccp_ref) in tccps_ti.iter_mut().enumerate() {
+            let l_tilec = tilec_ptr.add(compno);
+            let l_tccp = tccp_ref as *mut opj_tccp_t;
+            let l_image_comp = image_comp_ptr.add(compno);
             /*fprintf(stderr, "compno = %d/%d\n", compno, l_tile->numcomps);*/
             (*l_image_comp).resno_decoded = 0 as OPJ_UINT32;
             /* border of each l_tile component (global) */
@@ -263,7 +262,7 @@ pub(crate) fn opj_tcd_init_tile(
                 opj_int_ceildiv(p_tcd.tcd_image.tiles.x1, (*l_image_comp).dx as OPJ_INT32);
             (*l_tilec).y1 =
                 opj_int_ceildiv(p_tcd.tcd_image.tiles.y1, (*l_image_comp).dy as OPJ_INT32);
-            (*l_tilec).compno = compno;
+            (*l_tilec).compno = compno as OPJ_UINT32;
             /*fprintf(stderr, "\tTile compo border = %d,%d,%d,%d\n", l_tilec->x0, l_tilec->y0,l_tilec->x1,l_tilec->y1);*/
             (*l_tilec).numresolutions = (*l_tccp).numresolutions;
             let cp_reduce = if (*l_cp).m_specific_param.is_decoder() {
@@ -305,7 +304,7 @@ pub(crate) fn opj_tcd_init_tile(
                     l_tile_data_size.wrapping_mul(core::mem::size_of::<OPJ_UINT32>());
                 (*l_tilec).data_size_needed = l_tile_data_size
             }
-            l_data_size = (*l_tilec)
+            _l_data_size = (*l_tilec)
                 .numresolutions
                 .wrapping_mul(core::mem::size_of::<opj_tcd_resolution_t>() as OPJ_UINT32);
             opj_image_data_free((*l_tilec).data_win as *mut core::ffi::c_void);
@@ -314,46 +313,10 @@ pub(crate) fn opj_tcd_init_tile(
             (*l_tilec).win_y0 = 0 as OPJ_UINT32;
             (*l_tilec).win_x1 = 0 as OPJ_UINT32;
             (*l_tilec).win_y1 = 0 as OPJ_UINT32;
-            if (*l_tilec).resolutions.is_null() {
-                (*l_tilec).resolutions =
-                    opj_malloc(l_data_size as size_t) as *mut opj_tcd_resolution_t;
-                if (*l_tilec).resolutions.is_null() {
-                    return 0i32;
-                }
-                /*fprintf(stderr, "\tAllocate resolutions of tilec (opj_tcd_resolution_t): %d\n",l_data_size);*/
-                (*l_tilec).resolutions_size = l_data_size;
-                memset(
-                    (*l_tilec).resolutions as *mut core::ffi::c_void,
-                    0i32,
-                    l_data_size as usize,
-                );
-            } else if l_data_size > (*l_tilec).resolutions_size {
-                let mut new_resolutions = opj_realloc(
-                    (*l_tilec).resolutions as *mut core::ffi::c_void,
-                    l_data_size as size_t,
-                ) as *mut opj_tcd_resolution_t;
-                if new_resolutions.is_null() {
-                    event_msg!(
-                        manager,
-                        EVT_ERROR,
-                        "Not enough memory for tile resolutions\n",
-                    );
-                    opj_free((*l_tilec).resolutions as *mut core::ffi::c_void);
-                    (*l_tilec).resolutions = std::ptr::null_mut::<opj_tcd_resolution_t>();
-                    (*l_tilec).resolutions_size = 0 as OPJ_UINT32;
-                    return 0i32;
-                }
-                (*l_tilec).resolutions = new_resolutions;
-                /*fprintf(stderr, "\tReallocate data of tilec (int): from %d to %d x OPJ_UINT32\n", l_tilec->resolutions_size, l_data_size);*/
-                memset(
-                    ((*l_tilec).resolutions as *mut OPJ_BYTE)
-                        .offset((*l_tilec).resolutions_size as isize)
-                        as *mut core::ffi::c_void,
-                    0i32,
-                    l_data_size.wrapping_sub((*l_tilec).resolutions_size) as usize,
-                );
-                (*l_tilec).resolutions_size = l_data_size
-            }
+            (*l_tilec)
+                .resolutions_owned
+                .resize((*l_tilec).numresolutions as usize, opj_tcd_resolution_t::default());
+            (*l_tilec).refresh_resolution_ptr();
             l_level_no = (*l_tilec).numresolutions;
             l_res = (*l_tilec).resolutions;
             l_step_size = (*l_tccp).stepsizes.as_mut_ptr();
@@ -423,7 +386,7 @@ pub(crate) fn opj_tcd_init_tile(
                     );
                     return 0i32;
                 }
-                l_nb_precinct_size = l_nb_precincts
+                _l_nb_precinct_size = l_nb_precincts
                     .wrapping_mul(core::mem::size_of::<opj_tcd_precinct_t>() as OPJ_UINT32);
                 if resno == 0u32 {
                     tlcbgxstart = l_tl_prc_x_start;
@@ -524,54 +487,10 @@ pub(crate) fn opj_tcd_init_tile(
                              * procedure" of the standard */
                             (*l_band).numbps =
                                 (*l_step_size).expn + (*l_tccp).numgbits as OPJ_INT32 - 1i32;
-                            if (*l_band).precincts.is_null() && l_nb_precincts > 0u32 {
-                                (*l_band).precincts = opj_malloc(l_nb_precinct_size as size_t)
-                                    as *mut opj_tcd_precinct_t;
-                                if (*l_band).precincts.is_null() {
-                                    event_msg!(
-                                        manager,
-                                        EVT_ERROR,
-                                        "Not enough memory to handle band precints\n",
-                                    );
-                                    return 0i32;
-                                }
-                                /*fprintf(stderr, "\t\t\t\tAllocate precincts of a band (opj_tcd_precinct_t): %d\n",l_nb_precinct_size);     */
-                                memset(
-                                    (*l_band).precincts as *mut core::ffi::c_void,
-                                    0i32,
-                                    l_nb_precinct_size as usize,
-                                );
-                                (*l_band).precincts_data_size = l_nb_precinct_size
-                            } else if (*l_band).precincts_data_size < l_nb_precinct_size {
-                                let mut new_precincts = opj_realloc(
-                                    (*l_band).precincts as *mut core::ffi::c_void,
-                                    l_nb_precinct_size as size_t,
-                                )
-                                    as *mut opj_tcd_precinct_t;
-                                if new_precincts.is_null() {
-                                    event_msg!(
-                                        manager,
-                                        EVT_ERROR,
-                                        "Not enough memory to handle band precints\n",
-                                    );
-                                    opj_free((*l_band).precincts as *mut core::ffi::c_void);
-                                    (*l_band).precincts =
-                                        std::ptr::null_mut::<opj_tcd_precinct_t>();
-                                    (*l_band).precincts_data_size = 0 as OPJ_UINT32;
-                                    return 0i32;
-                                }
-                                (*l_band).precincts = new_precincts;
-                                /*fprintf(stderr, "\t\t\t\tReallocate precincts of a band (opj_tcd_precinct_t): from %d to %d\n",l_band->precincts_data_size, l_nb_precinct_size);*/
-                                memset(
-                                    ((*l_band).precincts as *mut OPJ_BYTE)
-                                        .offset((*l_band).precincts_data_size as isize)
-                                        as *mut core::ffi::c_void,
-                                    0i32,
-                                    l_nb_precinct_size.wrapping_sub((*l_band).precincts_data_size)
-                                        as usize,
-                                );
-                                (*l_band).precincts_data_size = l_nb_precinct_size
-                            }
+                            (*l_band)
+                                .precincts_owned
+                                .resize(l_nb_precincts as usize, opj_tcd_precinct_t::default());
+                            (*l_band).refresh_precinct_ptr();
                             l_current_precinct = (*l_band).precincts;
                             precno = 0 as OPJ_UINT32;
                             while precno < l_nb_precincts {
@@ -634,53 +553,26 @@ pub(crate) fn opj_tcd_init_tile(
                                     );
                                     return 0i32;
                                 }
-                                l_nb_code_blocks_size =
+                                _l_nb_code_blocks_size =
                                     l_nb_code_blocks.wrapping_mul(sizeof_block as OPJ_UINT32);
-                                if (*l_current_precinct).cblks.blocks.is_null()
-                                    && l_nb_code_blocks > 0u32
-                                {
-                                    (*l_current_precinct).cblks.blocks =
-                                        opj_malloc(l_nb_code_blocks_size as size_t);
-                                    if (*l_current_precinct).cblks.blocks.is_null() {
-                                        return 0i32;
-                                    }
-                                    /*fprintf(stderr, "\t\t\t\tAllocate cblks of a precinct (opj_tcd_cblk_dec_t): %d\n",l_nb_code_blocks_size);*/
-                                    memset(
-                                        (*l_current_precinct).cblks.blocks,
-                                        0i32,
-                                        l_nb_code_blocks_size as usize,
-                                    );
-                                    (*l_current_precinct).block_size = l_nb_code_blocks_size
-                                } else if l_nb_code_blocks_size > (*l_current_precinct).block_size {
-                                    let mut new_blocks = opj_realloc(
-                                        (*l_current_precinct).cblks.blocks,
-                                        l_nb_code_blocks_size as size_t,
-                                    );
-                                    if new_blocks.is_null() {
-                                        opj_free((*l_current_precinct).cblks.blocks);
-                                        (*l_current_precinct).cblks.blocks =
-                                            std::ptr::null_mut::<core::ffi::c_void>();
-                                        (*l_current_precinct).block_size = 0 as OPJ_UINT32;
-                                        event_msg!(
-                      manager,
-                      EVT_ERROR,
-                      "Not enough memory for current precinct codeblock element\n",
-                    );
-                                        return 0i32;
-                                    }
-                                    (*l_current_precinct).cblks.blocks = new_blocks;
-                                    /*fprintf(stderr, "\t\t\t\tReallocate cblks of a precinct (opj_tcd_cblk_dec_t): from %d to %d\n",l_current_precinct->block_size, l_nb_code_blocks_size);     */
-                                    memset(
-                                        ((*l_current_precinct).cblks.blocks as *mut OPJ_BYTE)
-                                            .offset((*l_current_precinct).block_size as isize)
-                                            as *mut core::ffi::c_void,
-                                        0i32,
-                                        l_nb_code_blocks_size
-                                            .wrapping_sub((*l_current_precinct).block_size)
-                                            as usize,
-                                    );
-                                    (*l_current_precinct).block_size = l_nb_code_blocks_size
+                                if isEncoder != 0 {
+                                    (*l_current_precinct).dec_cblks_owned.clear();
+                                    (*l_current_precinct)
+                                        .enc_cblks_owned
+                                        .resize(
+                                            l_nb_code_blocks as usize,
+                                            opj_tcd_cblk_enc_t::default(),
+                                        );
+                                } else {
+                                    (*l_current_precinct).enc_cblks_owned.clear();
+                                    (*l_current_precinct)
+                                        .dec_cblks_owned
+                                        .resize(
+                                            l_nb_code_blocks as usize,
+                                            opj_tcd_cblk_dec_t::default(),
+                                        );
                                 }
+                                (*l_current_precinct).refresh_cblk_ptrs();
                                 if (*l_current_precinct).incltree.is_null() {
                                     (*l_current_precinct).incltree = opj_tgt_create(
                                         (*l_current_precinct).cw,
@@ -722,8 +614,9 @@ pub(crate) fn opj_tcd_init_tile(
                                     let mut cblkxend = cblkxstart + ((1i32) << cblkwidthexpn);
                                     let mut cblkyend = cblkystart + ((1i32) << cblkheightexpn);
                                     if isEncoder != 0 {
-                                        let mut l_code_block =
-                                            (*l_current_precinct).cblks.enc.offset(cblkno as isize);
+                                        let l_code_block = &mut (*l_current_precinct)
+                                            .enc_cblks_slice_mut()[cblkno as usize]
+                                            as *mut opj_tcd_cblk_enc_t;
                                         if opj_tcd_code_block_enc_allocate(l_code_block) == 0 {
                                             return 0i32;
                                         }
@@ -740,8 +633,9 @@ pub(crate) fn opj_tcd_init_tile(
                                             return 0i32;
                                         }
                                     } else {
-                                        let mut l_code_block_0 =
-                                            (*l_current_precinct).cblks.dec.offset(cblkno as isize);
+                                        let l_code_block_0 = &mut (*l_current_precinct)
+                                            .dec_cblks_slice_mut()[cblkno as usize]
+                                            as *mut opj_tcd_cblk_dec_t;
                                         if opj_tcd_code_block_dec_allocate(l_code_block_0) == 0 {
                                             return 0i32;
                                         }
@@ -773,10 +667,6 @@ pub(crate) fn opj_tcd_init_tile(
                 l_res = l_res.offset(1);
                 resno += 1;
             }
-            l_tccp = l_tccp.offset(1);
-            l_tilec = l_tilec.offset(1);
-            l_image_comp = l_image_comp.offset(1);
-            compno += 1;
         }
         1i32
     }

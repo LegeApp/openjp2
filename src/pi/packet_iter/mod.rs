@@ -282,9 +282,7 @@ impl PacketIterConfig {
 
     #[inline]
     pub fn resolution(&self, compno: u32, resno: u32) -> Option<&PiResolution> {
-        self.component(compno)?
-            .resolutions
-            .get(resno as usize)
+        self.component(compno)?.resolutions.get(resno as usize)
     }
 }
 
@@ -567,7 +565,9 @@ pub(crate) fn accumulate_min_dx_dy(components: &[PiComponent]) -> Result<(u32, u
                 .wrapping_sub(1)
                 .wrapping_sub(resno);
             if exp_x < 32 {
-                let denom = (1u32).checked_shl(exp_x).ok_or(PiError::Overflow("dx shift"))?;
+                let denom = (1u32)
+                    .checked_shl(exp_x)
+                    .ok_or(PiError::Overflow("dx shift"))?;
                 if comp.dx <= u32::MAX / denom {
                     let ddx = comp.dx.wrapping_mul(1u32 << exp_x);
                     dx_acc = if dx_acc == 0 {
@@ -583,7 +583,9 @@ pub(crate) fn accumulate_min_dx_dy(components: &[PiComponent]) -> Result<(u32, u
                 .wrapping_sub(1)
                 .wrapping_sub(resno);
             if exp_y < 32 {
-                let denom = (1u32).checked_shl(exp_y).ok_or(PiError::Overflow("dy shift"))?;
+                let denom = (1u32)
+                    .checked_shl(exp_y)
+                    .ok_or(PiError::Overflow("dy shift"))?;
                 if comp.dy <= u32::MAX / denom {
                     let ddy = comp.dy.wrapping_mul(1u32 << exp_y);
                     dy_acc = if dy_acc == 0 {
@@ -711,18 +713,28 @@ mod tests {
                 }
             }
         }
-        assert!(finished, "{:?}: did not reach end in {} steps", label, MAX_STEPS);
+        assert!(
+            finished,
+            "{:?}: did not reach end in {} steps",
+            label, MAX_STEPS
+        );
         assert_eq!(n, 1, "{:?}", label);
     }
 
     #[test]
     fn packet_iterator_smoke_lrcp_one_precinct() {
-        drain_one_layer_packet(&mut smoke_one_precinct_config(PacketProgressionOrder::LRCP), PacketProgressionOrder::LRCP);
+        drain_one_layer_packet(
+            &mut smoke_one_precinct_config(PacketProgressionOrder::LRCP),
+            PacketProgressionOrder::LRCP,
+        );
     }
 
     #[test]
     fn packet_iterator_smoke_rlcp_one_precinct() {
-        drain_one_layer_packet(&mut smoke_one_precinct_config(PacketProgressionOrder::RLCP), PacketProgressionOrder::RLCP);
+        drain_one_layer_packet(
+            &mut smoke_one_precinct_config(PacketProgressionOrder::RLCP),
+            PacketProgressionOrder::RLCP,
+        );
     }
 
     #[test]
@@ -756,9 +768,6 @@ mod tests {
                 resolutions: Vec::new(),
             }],
         };
-        assert_eq!(
-            validate_poc(&cfg),
-            Err(PiError::InvalidPocComponentRange)
-        );
+        assert_eq!(validate_poc(&cfg), Err(PiError::InvalidPocComponentRange));
     }
 }

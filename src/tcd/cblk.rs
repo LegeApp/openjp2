@@ -1,6 +1,5 @@
 //! Code-block allocation, teardown, and decoded tile size helpers.
 
-use alloc::vec::Vec;
 use crate::malloc::*;
 use crate::openjpeg::*;
 
@@ -14,22 +13,17 @@ pub(super) fn opj_tcd_code_block_enc_allocate(
     mut p_code_block: *mut opj_tcd_cblk_enc_t,
 ) -> OPJ_BOOL {
     unsafe {
-        if (*p_code_block).layers.is_null() {
-            let mut v: Vec<opj_tcd_layer_t> = (0..TCD_ENC_CBLK_LAYERS_CAP)
-                .map(|_| core::mem::zeroed::<opj_tcd_layer_t>())
-                .collect();
-            let p = v.as_mut_ptr();
-            core::mem::forget(v);
-            (*p_code_block).layers = p;
+        if (*p_code_block).layers_owned.len() != TCD_ENC_CBLK_LAYERS_CAP {
+            (*p_code_block)
+                .layers_owned
+                .resize(TCD_ENC_CBLK_LAYERS_CAP, opj_tcd_layer_t::default());
         }
-        if (*p_code_block).passes.is_null() {
-            let mut v: Vec<opj_tcd_pass_t> = (0..TCD_ENC_CBLK_PASSES_CAP)
-                .map(|_| core::mem::zeroed::<opj_tcd_pass_t>())
-                .collect();
-            let p = v.as_mut_ptr();
-            core::mem::forget(v);
-            (*p_code_block).passes = p;
+        if (*p_code_block).passes_owned.len() != TCD_ENC_CBLK_PASSES_CAP {
+            (*p_code_block)
+                .passes_owned
+                .resize(TCD_ENC_CBLK_PASSES_CAP, opj_tcd_pass_t::default());
         }
+        (*p_code_block).refresh_side_table_ptrs();
         1i32
     }
 }
@@ -102,38 +96,32 @@ pub(super) fn opj_tcd_code_block_dec_allocate(
     mut p_code_block: *mut opj_tcd_cblk_dec_t,
 ) -> OPJ_BOOL {
     unsafe {
-        if (*p_code_block).segs.is_null() {
-            (*p_code_block).segs =
-                opj_calloc(10i32 as size_t, core::mem::size_of::<opj_tcd_seg_t>())
-                    as *mut opj_tcd_seg_t;
-            if (*p_code_block).segs.is_null() {
-                return 0i32;
-            }
-            (*p_code_block).m_current_max_segs = 10 as OPJ_UINT32;
+        if (*p_code_block).segs_owned.is_empty() {
+            (*p_code_block)
+                .segs_owned
+                .resize(10usize, opj_tcd_seg_t::default());
+            (*p_code_block).refresh_decode_storage_ptrs();
         } else {
             /*fprintf(stderr, "Allocate %d elements of code_block->data\n", OPJ_J2K_DEFAULT_NB_SEGS * sizeof(opj_tcd_seg_t));*/
             /* sanitize */
-            let mut l_segs = (*p_code_block).segs; /*(/ 8)*/
-            let mut l_current_max_segs = (*p_code_block).m_current_max_segs; /* (%8) */
-            let mut l_chunks = (*p_code_block).chunks;
-            let mut l_numchunksalloc = (*p_code_block).numchunksalloc;
-            let mut i: OPJ_UINT32 = 0;
             opj_aligned_free((*p_code_block).decoded_data as *mut core::ffi::c_void);
             (*p_code_block).decoded_data = std::ptr::null_mut::<OPJ_INT32>();
-            memset(
-                p_code_block as *mut core::ffi::c_void,
-                0i32,
-                core::mem::size_of::<opj_tcd_cblk_dec_t>(),
-            );
-            (*p_code_block).segs = l_segs;
-            (*p_code_block).m_current_max_segs = l_current_max_segs;
-            i = 0 as OPJ_UINT32;
-            while i < l_current_max_segs {
-                opj_tcd_reinit_segment(&mut *l_segs.offset(i as isize));
-                i += 1;
-            }
-            (*p_code_block).chunks = l_chunks;
-            (*p_code_block).numchunksalloc = l_numchunksalloc
+            let x0 = (*p_code_block).x0;
+            let y0 = (*p_code_block).y0;
+            let x1 = (*p_code_block).x1;
+            let y1 = (*p_code_block).y1;
+            let segs_len = (*p_code_block).segs_owned.len();
+            let chunks_len = (*p_code_block).chunks_owned.len();
+            (*p_code_block) = opj_tcd_cblk_dec_t {
+                x0,
+                y0,
+                x1,
+                y1,
+                segs_owned: vec![opj_tcd_seg_t::default(); segs_len],
+                chunks_owned: vec![opj_tcd_seg_data_chunk_t::default(); chunks_len],
+                ..Default::default()
+            };
+            (*p_code_block).refresh_decode_storage_ptrs();
         }
         1i32
     }
@@ -215,38 +203,36 @@ pub(crate) fn opj_tcd_get_decoded_tile_size(
 }
 pub(super) fn opj_tcd_code_block_dec_deallocate(mut p_precinct: *mut opj_tcd_precinct_t) {
     unsafe {
-        let mut cblkno: OPJ_UINT32 = 0;
-        let mut l_nb_code_blocks: OPJ_UINT32 = 0;
-        let mut l_code_block = (*p_precinct).cblks.dec;
-        if !l_code_block.is_null() {
+        if !(*p_precinct).dec_cblks_owned.is_empty() || !(*p_precinct).cblks.dec.is_null() {
             /*fprintf(stderr,"deallocate codeblock:{\n");*/
             /*fprintf(stderr,"\t x0=%d, y0=%d, x1=%d, y1=%d\n",l_code_block->x0, l_code_block->y0, l_code_block->x1, l_code_block->y1);*/
             /*fprintf(stderr,"\t numbps=%d, numlenbits=%d, len=%d, numnewpasses=%d, real_num_segs=%d, m_current_max_segs=%d\n ",
             l_code_block->numbps, l_code_block->numlenbits, l_code_block->len, l_code_block->numnewpasses, l_code_block->real_num_segs, l_code_block->m_current_max_segs );*/
-            l_nb_code_blocks = (*p_precinct)
-                .block_size
-                .wrapping_div(core::mem::size_of::<opj_tcd_cblk_dec_t>() as OPJ_UINT32);
-            /*fprintf(stderr,"nb_code_blocks =%d\t}\n", l_nb_code_blocks);*/
-            cblkno = 0 as OPJ_UINT32;
-            while cblkno < l_nb_code_blocks {
-                if !(*l_code_block).segs.is_null() {
-                    let p = (*l_code_block).segs as *mut core::ffi::c_void;
-                    (*l_code_block).segs = std::ptr::null_mut::<opj_tcd_seg_t>();
-                    (*l_code_block).m_current_max_segs = 0;
+            for l_code_block in (*p_precinct).dec_cblks_slice_mut().iter_mut() {
+                if l_code_block.segs_owned.is_empty() && !l_code_block.segs.is_null() {
+                    let p = l_code_block.segs as *mut core::ffi::c_void;
+                    l_code_block.segs = std::ptr::null_mut::<opj_tcd_seg_t>();
+                    l_code_block.m_current_max_segs = 0;
                     opj_free(p);
                 }
-                if !(*l_code_block).chunks.is_null() {
-                    let p = (*l_code_block).chunks as *mut core::ffi::c_void;
-                    (*l_code_block).chunks = std::ptr::null_mut::<opj_tcd_seg_data_chunk_t>();
-                    (*l_code_block).numchunksalloc = 0;
+                if l_code_block.chunks_owned.is_empty() && !l_code_block.chunks.is_null() {
+                    let p = l_code_block.chunks as *mut core::ffi::c_void;
+                    l_code_block.chunks = std::ptr::null_mut::<opj_tcd_seg_data_chunk_t>();
+                    l_code_block.numchunksalloc = 0;
                     opj_free(p);
                 }
-                opj_aligned_free((*l_code_block).decoded_data as *mut core::ffi::c_void);
-                (*l_code_block).decoded_data = std::ptr::null_mut::<OPJ_INT32>();
-                l_code_block = l_code_block.offset(1);
-                cblkno += 1;
+                opj_aligned_free(l_code_block.decoded_data as *mut core::ffi::c_void);
+                l_code_block.decoded_data = std::ptr::null_mut::<OPJ_INT32>();
+                l_code_block.segs_owned.clear();
+                l_code_block.chunks_owned.clear();
+                l_code_block.refresh_decode_storage_ptrs();
             }
-            opj_free((*p_precinct).cblks.dec as *mut core::ffi::c_void);
+            if (*p_precinct).dec_cblks_owned.is_empty() {
+                opj_free((*p_precinct).cblks.dec as *mut core::ffi::c_void);
+            } else {
+                (*p_precinct).dec_cblks_owned.clear();
+            }
+            (*p_precinct).refresh_cblk_ptrs();
             (*p_precinct).cblks.dec = std::ptr::null_mut::<opj_tcd_cblk_dec_t>()
         };
     }
@@ -257,43 +243,24 @@ pub(super) fn opj_tcd_code_block_dec_deallocate(mut p_precinct: *mut opj_tcd_pre
  */
 pub(super) fn opj_tcd_code_block_enc_deallocate(mut p_precinct: *mut opj_tcd_precinct_t) {
     unsafe {
-        let mut cblkno: OPJ_UINT32 = 0;
-        let mut l_nb_code_blocks: OPJ_UINT32 = 0;
-        let mut l_code_block = (*p_precinct).cblks.enc;
-        if !l_code_block.is_null() {
-            l_nb_code_blocks = (*p_precinct)
-                .block_size
-                .wrapping_div(core::mem::size_of::<opj_tcd_cblk_enc_t>() as OPJ_UINT32);
-            cblkno = 0 as OPJ_UINT32;
-            while cblkno < l_nb_code_blocks {
-                if !(*l_code_block).data.is_null() {
+        if !(*p_precinct).enc_cblks_owned.is_empty() || !(*p_precinct).cblks.enc.is_null() {
+            for l_code_block in (*p_precinct).enc_cblks_slice_mut().iter_mut() {
+                if !l_code_block.data.is_null() {
                     /* We refer to data - 1 since below we incremented it */
                     /* in opj_tcd_code_block_enc_allocate_data() */
-                    opj_free((*l_code_block).data.offset(-1) as *mut core::ffi::c_void); /*(/ 8)*/
-                    (*l_code_block).data = std::ptr::null_mut::<OPJ_BYTE>()
-                } /* (%8) */
-                if !(*l_code_block).layers.is_null() {
-                    let p = (*l_code_block).layers;
-                    (*l_code_block).layers = std::ptr::null_mut::<opj_tcd_layer_t>();
-                    drop(Vec::from_raw_parts(
-                        p,
-                        TCD_ENC_CBLK_LAYERS_CAP,
-                        TCD_ENC_CBLK_LAYERS_CAP,
-                    ));
+                    opj_free(l_code_block.data.offset(-1) as *mut core::ffi::c_void);
+                    l_code_block.data = std::ptr::null_mut::<OPJ_BYTE>()
                 }
-                if !(*l_code_block).passes.is_null() {
-                    let p = (*l_code_block).passes;
-                    (*l_code_block).passes = std::ptr::null_mut::<opj_tcd_pass_t>();
-                    drop(Vec::from_raw_parts(
-                        p,
-                        TCD_ENC_CBLK_PASSES_CAP,
-                        TCD_ENC_CBLK_PASSES_CAP,
-                    ));
-                }
-                l_code_block = l_code_block.offset(1);
-                cblkno += 1;
+                l_code_block.layers_owned.clear();
+                l_code_block.passes_owned.clear();
+                l_code_block.refresh_side_table_ptrs();
             }
-            opj_free((*p_precinct).cblks.enc as *mut core::ffi::c_void);
+            if (*p_precinct).enc_cblks_owned.is_empty() {
+                opj_free((*p_precinct).cblks.enc as *mut core::ffi::c_void);
+            } else {
+                (*p_precinct).enc_cblks_owned.clear();
+            }
+            (*p_precinct).refresh_cblk_ptrs();
             (*p_precinct).cblks.enc = std::ptr::null_mut::<opj_tcd_cblk_enc_t>()
         };
     }
