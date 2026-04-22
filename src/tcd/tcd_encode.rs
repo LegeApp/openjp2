@@ -27,28 +27,19 @@ pub(crate) fn opj_tcd_encode_tile(
             /* FIXME _ProfStop(PGROUP_RATE); */
             if !p_cstr_info.is_null() {
                 let mut l_num_packs = 0 as OPJ_UINT32;
-                let mut i: OPJ_UINT32 = 0;
                 /* INDEX >> "Precinct_nb_X et Precinct_nb_Y" */
-                let mut l_tilec_idx: *mut opj_tcd_tilecomp_t =
-                    &mut *p_tcd.tcd_image.tiles.comps.offset(0) as *mut opj_tcd_tilecomp_t; /* based on component 0 */
-                let mut l_tccp = (*p_tcd.tcp).tccps.as_mut_ptr(); /* based on component 0 */
-                i = 0 as OPJ_UINT32;
-                while i < (*l_tilec_idx).numresolutions {
-                    let mut l_res_idx: *mut opj_tcd_resolution_t =
-                        &mut *(*l_tilec_idx).resolutions.offset(i as isize)
-                            as *mut opj_tcd_resolution_t;
-                    (*(*p_cstr_info).tile.offset(p_tile_no as isize)).pw[i as usize] =
-                        (*l_res_idx).pw as core::ffi::c_int;
-                    (*(*p_cstr_info).tile.offset(p_tile_no as isize)).ph[i as usize] =
-                        (*l_res_idx).ph as core::ffi::c_int;
-                    l_num_packs = (l_num_packs as core::ffi::c_uint)
-                        .wrapping_add((*l_res_idx).pw.wrapping_mul((*l_res_idx).ph))
-                        as OPJ_UINT32;
-                    (*(*p_cstr_info).tile.offset(p_tile_no as isize)).pdx[i as usize] =
-                        (*l_tccp).prcw[i as usize] as core::ffi::c_int;
-                    (*(*p_cstr_info).tile.offset(p_tile_no as isize)).pdy[i as usize] =
-                        (*l_tccp).prch[i as usize] as core::ffi::c_int;
-                    i += 1;
+                let l_tilec_idx: &mut opj_tcd_tilecomp_t =
+                    &mut *p_tcd.tcd_image.tiles.comps; /* based on component 0 */
+                let l_tccp = &(&(*p_tcd.tcp).tccps)[0]; /* based on component 0 */
+                let tile_info =
+                    &mut *(*p_cstr_info).tile.add(p_tile_no as usize);
+                for (i, l_res) in l_tilec_idx.resolutions_slice().iter().enumerate() {
+                    tile_info.pw[i] = l_res.pw as core::ffi::c_int;
+                    tile_info.ph[i] = l_res.ph as core::ffi::c_int;
+                    l_num_packs =
+                        l_num_packs.wrapping_add(l_res.pw.wrapping_mul(l_res.ph));
+                    tile_info.pdx[i] = l_tccp.prcw[i] as core::ffi::c_int;
+                    tile_info.pdy[i] = l_tccp.prch[i] as core::ffi::c_int;
                 }
                 let fresh0 = &mut (*(*p_cstr_info).tile.offset(p_tile_no as isize)).packet;
                 let n_packets = ((*p_cstr_info).numcomps as usize)

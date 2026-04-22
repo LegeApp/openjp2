@@ -35,26 +35,21 @@ pub(super) fn opj_tcd_makelayer(
     mut final_0: OPJ_UINT32,
 ) -> bool {
     unsafe {
-        let mut compno: OPJ_UINT32 = 0;
-        let mut resno: OPJ_UINT32 = 0;
         let mut bandno: OPJ_UINT32 = 0;
         let mut precno: OPJ_UINT32 = 0;
         let mut cblkno: OPJ_UINT32 = 0;
         let mut passno: OPJ_UINT32 = 0;
         let mut layer_allocation_is_same = true;
         tcd.tcd_image.tiles.distolayer[layno as usize] = 0 as OPJ_FLOAT64;
-        compno = 0 as OPJ_UINT32;
-        while compno < tcd.tcd_image.tiles.numcomps {
-            let mut tilec: *mut opj_tcd_tilecomp_t =
-                &mut *tcd.tcd_image.tiles.comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
-            resno = 0 as OPJ_UINT32;
-            while resno < (*tilec).numresolutions {
-                let mut res: *mut opj_tcd_resolution_t =
-                    &mut *(*tilec).resolutions.offset(resno as isize) as *mut opj_tcd_resolution_t;
+        let numcomps = tcd.tcd_image.tiles.numcomps as usize;
+        let tile_comps =
+            std::slice::from_raw_parts_mut(tcd.tcd_image.tiles.comps, numcomps);
+        for tilec in tile_comps.iter_mut() {
+            for res in tilec.resolutions_slice_mut().iter_mut() {
                 bandno = 0 as OPJ_UINT32;
-                while bandno < (*res).numbands {
+                while bandno < res.numbands {
                     let mut band: *mut opj_tcd_band_t =
-                        &mut *(*res).bands.as_mut_ptr().offset(bandno as isize)
+                        &mut *res.bands.as_mut_ptr().offset(bandno as isize)
                             as *mut opj_tcd_band_t;
                     /* Skip empty bands */
                     if opj_tcd_is_band_empty(band) == 0 {
@@ -173,9 +168,7 @@ pub(super) fn opj_tcd_makelayer(
                     }
                     bandno += 1;
                 }
-                resno += 1;
             }
-            compno += 1;
         }
         layer_allocation_is_same
     }
@@ -187,8 +180,6 @@ pub(super) fn opj_tcd_makelayer_fixed(
     mut final_0: OPJ_UINT32,
 ) {
     unsafe {
-        let mut compno: OPJ_UINT32 = 0;
-        let mut resno: OPJ_UINT32 = 0;
         let mut bandno: OPJ_UINT32 = 0;
         let mut precno: OPJ_UINT32 = 0;
         let mut cblkno: OPJ_UINT32 = 0;
@@ -202,19 +193,19 @@ pub(super) fn opj_tcd_makelayer_fixed(
         let mut k: OPJ_UINT32 = 0;
         let mut cp = tcd.cp;
         let mut tcd_tcp = tcd.tcp;
-        compno = 0 as OPJ_UINT32;
-        while compno < tcd.tcd_image.tiles.numcomps {
-            let mut tilec: *mut opj_tcd_tilecomp_t =
-                &mut *tcd.tcd_image.tiles.comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
+        let numcomps_fixed = tcd.tcd_image.tiles.numcomps as usize;
+        let tile_comps_fixed =
+            std::slice::from_raw_parts_mut(tcd.tcd_image.tiles.comps, numcomps_fixed);
+        for (compno, tilec) in tile_comps_fixed.iter_mut().enumerate() {
             i = 0 as OPJ_UINT32;
             while i < (*tcd_tcp).numlayers {
                 j = 0 as OPJ_UINT32;
-                while j < (*tilec).numresolutions {
+                while j < tilec.numresolutions {
                     k = 0 as OPJ_UINT32;
                     while k < 3u32 {
                         matrice[i as usize][j as usize][k as usize] =
                             ((*cp).m_specific_param.enc().m_matrice[i
-                                .wrapping_mul((*tilec).numresolutions)
+                                .wrapping_mul(tilec.numresolutions)
                                 .wrapping_mul(3u32)
                                 .wrapping_add(j.wrapping_mul(3u32))
                                 .wrapping_add(k)
@@ -229,19 +220,16 @@ pub(super) fn opj_tcd_makelayer_fixed(
                 }
                 i += 1;
             }
-            resno = 0 as OPJ_UINT32;
-            while resno < (*tilec).numresolutions {
-                let mut res: *mut opj_tcd_resolution_t =
-                    &mut *(*tilec).resolutions.offset(resno as isize) as *mut opj_tcd_resolution_t;
+            for (resno, res) in tilec.resolutions_slice_mut().iter_mut().enumerate() {
                 bandno = 0 as OPJ_UINT32;
-                while bandno < (*res).numbands {
+                while bandno < res.numbands {
                     let mut band: *mut opj_tcd_band_t =
-                        &mut *(*res).bands.as_mut_ptr().offset(bandno as isize)
+                        &mut *res.bands.as_mut_ptr().offset(bandno as isize)
                             as *mut opj_tcd_band_t;
                     /* Skip empty bands */
                     if opj_tcd_is_band_empty(band) == 0 {
                         precno = 0 as OPJ_UINT32; /* number of bit-plan equal to zero */
-                        while precno < (*res).pw.wrapping_mul((*res).ph) {
+                        while precno < res.pw.wrapping_mul(res.ph) {
                             let mut prc: *mut opj_tcd_precinct_t =
                                 &mut *(*band).precincts.offset(precno as isize)
                                     as *mut opj_tcd_precinct_t;
@@ -343,9 +331,7 @@ pub(super) fn opj_tcd_makelayer_fixed(
                     }
                     bandno += 1;
                 }
-                resno += 1;
             }
-            compno += 1;
         }
     }
 }
@@ -363,7 +349,6 @@ pub(super) fn opj_tcd_rateallocate(
     mut p_manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
     unsafe {
-        let mut compno: OPJ_UINT32 = 0;
         let mut resno: OPJ_UINT32 = 0;
         let mut bandno: OPJ_UINT32 = 0;
         let mut precno: OPJ_UINT32 = 0;
@@ -380,15 +365,15 @@ pub(super) fn opj_tcd_rateallocate(
         min = 1.797_693_134_862_315_7e308_f64;
         max = 0 as OPJ_FLOAT64;
         tcd.tcd_image.tiles.numpix = 0i32;
-        compno = 0 as OPJ_UINT32;
-        while compno < tcd.tcd_image.tiles.numcomps {
-            let mut tilec: *mut opj_tcd_tilecomp_t =
-                &mut *tcd.tcd_image.tiles.comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
-            (*tilec).numpix = 0i32;
+        let numcomps_ra = tcd.tcd_image.tiles.numcomps as usize;
+        let tile_comps_ra =
+            std::slice::from_raw_parts_mut(tcd.tcd_image.tiles.comps, numcomps_ra);
+        for (compno, tilec) in tile_comps_ra.iter_mut().enumerate() {
+            tilec.numpix = 0i32;
             resno = 0 as OPJ_UINT32;
-            while resno < (*tilec).numresolutions {
+            while resno < tilec.numresolutions {
                 let mut res: *mut opj_tcd_resolution_t =
-                    &mut *(*tilec).resolutions.offset(resno as isize) as *mut opj_tcd_resolution_t;
+                    &mut *tilec.resolutions.offset(resno as isize) as *mut opj_tcd_resolution_t;
                 bandno = 0 as OPJ_UINT32;
                 while bandno < (*res).numbands {
                     let mut band: *mut opj_tcd_band_t =
@@ -449,7 +434,7 @@ pub(super) fn opj_tcd_rateallocate(
                                     let cblk_pix_count =
                                         ((*cblk).x1 - (*cblk).x0) * ((*cblk).y1 - (*cblk).y0);
                                     tcd.tcd_image.tiles.numpix += cblk_pix_count;
-                                    (*tilec).numpix += cblk_pix_count;
+                                    tilec.numpix += cblk_pix_count;
                                 }
                                 cblkno += 1;
                             }
@@ -466,8 +451,7 @@ pub(super) fn opj_tcd_rateallocate(
                 * (((1i32) << (*(*(*tcd).image).comps.offset(compno as isize)).prec)
                     as OPJ_FLOAT64
                     - 1.0f64)
-                * (*tilec).numpix as OPJ_FLOAT64;
-            compno += 1;
+                * tilec.numpix as OPJ_FLOAT64;
         }
 
         /* index file */

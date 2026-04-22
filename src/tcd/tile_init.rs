@@ -202,15 +202,11 @@ pub(crate) fn opj_tcd_init_tile(
     mut manager: &mut opj_event_mgr,
 ) -> OPJ_BOOL {
     unsafe {
-        let mut compno: OPJ_UINT32 = 0;
         let mut resno: OPJ_UINT32 = 0;
         let mut bandno: OPJ_UINT32 = 0;
         let mut precno: OPJ_UINT32 = 0;
         let mut cblkno: OPJ_UINT32 = 0;
         let mut l_cp = std::ptr::null_mut::<opj_cp_t>();
-        let mut l_tccp = std::ptr::null_mut::<opj_tccp_t>();
-        let mut l_tilec = std::ptr::null_mut::<opj_tcd_tilecomp_t>();
-        let mut l_image_comp = std::ptr::null_mut::<opj_image_comp_t>();
         let mut l_res = std::ptr::null_mut::<opj_tcd_resolution_t>();
         let mut l_band = std::ptr::null_mut::<opj_tcd_band_t>();
         let mut l_step_size = std::ptr::null_mut::<opj_stepsize_t>();
@@ -243,15 +239,23 @@ pub(crate) fn opj_tcd_init_tile(
             return 0i32;
         };
         l_cp = ptrs.cp;
-        l_tccp = ptrs.tccp;
-        l_tilec = ptrs.tilec;
-        l_image_comp = ptrs.image_comp;
         _p = ptrs.p;
         _q = ptrs.q;
         /*fprintf(stderr, "Tile border = %d,%d,%d,%d\n", l_tile->x0, l_tile->y0,l_tile->x1,l_tile->y1);*/
         /*tile->numcomps = image->numcomps; */
-        compno = 0 as OPJ_UINT32; /* compno */
-        while compno < p_tcd.tcd_image.tiles.numcomps {
+        let numcomps_ti = p_tcd.tcd_image.tiles.numcomps as usize;
+        let tile_comps_ti = std::slice::from_raw_parts_mut(ptrs.tilec, numcomps_ti);
+        let tccps_ti = std::slice::from_raw_parts_mut(ptrs.tccp, numcomps_ti);
+        let image_comps_ti = std::slice::from_raw_parts_mut(ptrs.image_comp, numcomps_ti);
+        for (compno, ((tilec_ref, tccp_ref), image_comp_ref)) in tile_comps_ti
+            .iter_mut()
+            .zip(tccps_ti.iter_mut())
+            .zip(image_comps_ti.iter_mut())
+            .enumerate()
+        {
+            let l_tilec = tilec_ref as *mut opj_tcd_tilecomp_t;
+            let l_tccp = tccp_ref as *mut opj_tccp_t;
+            let l_image_comp = image_comp_ref as *mut opj_image_comp_t;
             /*fprintf(stderr, "compno = %d/%d\n", compno, l_tile->numcomps);*/
             (*l_image_comp).resno_decoded = 0 as OPJ_UINT32;
             /* border of each l_tile component (global) */
@@ -263,7 +267,7 @@ pub(crate) fn opj_tcd_init_tile(
                 opj_int_ceildiv(p_tcd.tcd_image.tiles.x1, (*l_image_comp).dx as OPJ_INT32);
             (*l_tilec).y1 =
                 opj_int_ceildiv(p_tcd.tcd_image.tiles.y1, (*l_image_comp).dy as OPJ_INT32);
-            (*l_tilec).compno = compno;
+            (*l_tilec).compno = compno as OPJ_UINT32;
             /*fprintf(stderr, "\tTile compo border = %d,%d,%d,%d\n", l_tilec->x0, l_tilec->y0,l_tilec->x1,l_tilec->y1);*/
             (*l_tilec).numresolutions = (*l_tccp).numresolutions;
             let cp_reduce = if (*l_cp).m_specific_param.is_decoder() {
@@ -773,10 +777,6 @@ pub(crate) fn opj_tcd_init_tile(
                 l_res = l_res.offset(1);
                 resno += 1;
             }
-            l_tccp = l_tccp.offset(1);
-            l_tilec = l_tilec.offset(1);
-            l_image_comp = l_image_comp.offset(1);
-            compno += 1;
         }
         1i32
     }
