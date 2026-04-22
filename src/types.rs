@@ -1204,6 +1204,22 @@ impl opj_tcd_tilecomp {
         unsafe { std::slice::from_raw_parts_mut(self.data_win, win_len) }
     }
 
+    pub(crate) fn data_win_i32_slice(&self, numres: usize) -> &[i32] {
+        let resolutions = self.resolutions_slice();
+        let win_len = if numres == 0 || resolutions.is_empty() || numres > resolutions.len() {
+            0
+        } else {
+            let tr_max = &resolutions[numres - 1];
+            let win_w = tr_max.win_x1.wrapping_sub(tr_max.win_x0) as usize;
+            let win_h = tr_max.win_y1.wrapping_sub(tr_max.win_y0) as usize;
+            win_w.saturating_mul(win_h)
+        };
+        if self.data_win.is_null() || win_len == 0 {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(self.data_win, win_len) }
+    }
+
     /// Returns `(resolutions, tile_data)` for 5-3 integer DWT encode.
     ///
     /// Concentrates the `from_raw_parts` calls needed to build a DWT encode view.

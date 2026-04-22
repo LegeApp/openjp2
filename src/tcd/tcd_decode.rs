@@ -650,18 +650,19 @@ pub(crate) fn opj_tcd_update_tile_data(p_tcd: &mut opj_tcd, mut p_dest: &mut [u8
             let mut l_size_comp = l_img_comp.prec >> 3i32;
             let l_remaining = l_img_comp.prec & 7u32;
             let l_res = l_tilec.resolutions_slice()[l_img_comp.resno_decoded as usize];
-            let mut l_src_data = if p_tcd.whole_tile_decoding != 0 {
+            let l_src = if p_tcd.whole_tile_decoding != 0 {
                 l_width = (l_res.x1 - l_res.x0) as usize;
                 l_height = (l_res.y1 - l_res.y0) as usize;
                 let min_res = l_tilec.resolutions_slice()
                     [l_tilec.minimum_num_resolutions.wrapping_sub(1) as usize];
                 l_stride = (min_res.x1 - min_res.x0) as usize - l_width;
-                l_tilec.data
+                let needed_len = l_height * (l_width + l_stride);
+                &l_tilec.data_i32_slice()[..needed_len]
             } else {
                 l_width = l_res.win_x1.wrapping_sub(l_res.win_x0) as usize;
                 l_height = l_res.win_y1.wrapping_sub(l_res.win_y0) as usize;
                 l_stride = 0;
-                l_tilec.data_win
+                l_tilec.data_win_i32_slice(l_img_comp.resno_decoded as usize + 1)
             };
             if l_remaining != 0 {
                 l_size_comp += 1;
@@ -670,8 +671,6 @@ pub(crate) fn opj_tcd_update_tile_data(p_tcd: &mut opj_tcd, mut p_dest: &mut [u8
                 l_size_comp = 4 as OPJ_UINT32
             }
             let l_nb_elem = l_height * l_width;
-            let mut l_src =
-                std::slice::from_raw_parts(l_src_data, l_nb_elem + (l_height * l_stride));
             match l_size_comp {
                 1 => {
                     let (dest, remain) = p_dest.split_at_mut(l_nb_elem);
