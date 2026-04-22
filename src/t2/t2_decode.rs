@@ -4,6 +4,7 @@ use crate::coders::bio::BioReader;
 use crate::coders::tgt::*;
 use crate::event::*;
 use crate::foundation::math::*;
+use crate::malloc::opj_free;
 use crate::openjpeg::*;
 use crate::pi::PacketCoord;
 use crate::pi::PiIterators;
@@ -734,30 +735,27 @@ fn opj_t2_read_packet_data(
                                         .numchunksalloc
                                         .wrapping_mul(2u32)
                                         .wrapping_add(1u32);
-                                    let l_chunks = crate::malloc::opj_realloc(
-                                        (*l_cblk).chunks as *mut core::ffi::c_void,
-                                        (l_numchunksalloc as usize).wrapping_mul(
-                                            core::mem::size_of::<opj_tcd_seg_data_chunk_t>(),
-                                        ),
-                                    )
-                                        as *mut opj_tcd_seg_data_chunk_t;
-                                    if l_chunks.is_null() {
-                                        event_msg!(
-                                            p_manager,
-                                            EVT_ERROR,
-                                            "cannot allocate opj_tcd_seg_data_chunk_t* array",
-                                        );
-                                        return 0i32;
+                                    if (*l_cblk).chunks_owned.is_empty() {
+                                        let current_len = (*l_cblk).numchunksalloc as usize;
+                                        if current_len != 0 && !(*l_cblk).chunks.is_null() {
+                                            (*l_cblk).chunks_owned = std::slice::from_raw_parts(
+                                                (*l_cblk).chunks,
+                                                current_len,
+                                            )
+                                            .to_vec();
+                                            opj_free((*l_cblk).chunks as *mut core::ffi::c_void);
+                                        }
                                     }
-                                    (*l_cblk).chunks = l_chunks;
-                                    (*l_cblk).numchunksalloc = l_numchunksalloc;
+                                    (*l_cblk).chunks_owned.resize(
+                                        l_numchunksalloc as usize,
+                                        opj_tcd_seg_data_chunk_t::default(),
+                                    );
+                                    (*l_cblk).refresh_decode_storage_ptrs();
                                 }
-                                let fresh0 =
-                                    &mut (*(*l_cblk).chunks.offset((*l_cblk).numchunks as isize))
-                                        .data;
-                                *fresh0 = l_current_data;
-                                (*(*l_cblk).chunks.offset((*l_cblk).numchunks as isize)).len =
-                                    (*l_seg).newlen;
+                                let chunk =
+                                    &mut (*l_cblk).chunks_slice_mut()[(*l_cblk).numchunks as usize];
+                                chunk.data = l_current_data;
+                                chunk.len = (*l_seg).newlen;
                                 (*l_cblk).numchunks = (*l_cblk).numchunks.wrapping_add(1);
                                 l_current_data = l_current_data.offset((*l_seg).newlen as isize);
                                 (*l_seg).len = ((*l_seg).len as core::ffi::c_uint)
@@ -913,20 +911,18 @@ fn opj_t2_init_seg(
         let mut l_nb_segs = index.wrapping_add(1u32);
         if l_nb_segs > (*cblk).m_current_max_segs {
             let l_m_current_max_segs = (*cblk).m_current_max_segs.wrapping_add(10u32);
-            let new_segs = crate::malloc::opj_realloc(
-                (*cblk).segs as *mut core::ffi::c_void,
-                (l_m_current_max_segs as usize).wrapping_mul(core::mem::size_of::<opj_tcd_seg_t>()),
-            ) as *mut opj_tcd_seg_t;
-            if new_segs.is_null() {
-                return 0i32;
+            if (*cblk).segs_owned.is_empty() {
+                let current_len = (*cblk).m_current_max_segs as usize;
+                if current_len != 0 && !(*cblk).segs.is_null() {
+                    (*cblk).segs_owned =
+                        std::slice::from_raw_parts((*cblk).segs, current_len).to_vec();
+                    opj_free((*cblk).segs as *mut core::ffi::c_void);
+                }
             }
-            (*cblk).segs = new_segs;
-            memset(
-                new_segs.offset((*cblk).m_current_max_segs as isize) as *mut core::ffi::c_void,
-                0i32,
-                10 * core::mem::size_of::<opj_tcd_seg_t>(),
-            );
-            (*cblk).m_current_max_segs = l_m_current_max_segs;
+            (*cblk)
+                .segs_owned
+                .resize(l_m_current_max_segs as usize, opj_tcd_seg_t::default());
+            (*cblk).refresh_decode_storage_ptrs();
         }
         seg = &mut *(*cblk).segs.offset(index as isize) as *mut opj_tcd_seg_t;
         opj_tcd_reinit_segment(seg);

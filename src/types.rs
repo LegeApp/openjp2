@@ -1611,10 +1611,12 @@ impl Default for C2RustUnnamed_1 {
     }
 }
 
-#[derive(Copy, Clone, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct opj_tcd_cblk_dec {
     pub segs: *mut opj_tcd_seg_t,
+    pub segs_owned: alloc::vec::Vec<opj_tcd_seg_t>,
     pub chunks: *mut opj_tcd_seg_data_chunk_t,
+    pub chunks_owned: alloc::vec::Vec<opj_tcd_seg_data_chunk_t>,
     pub x0: OPJ_INT32,
     pub y0: OPJ_INT32,
     pub x1: OPJ_INT32,
@@ -1631,6 +1633,63 @@ pub(crate) struct opj_tcd_cblk_dec {
     pub decoded_data: *mut OPJ_INT32,
 }
 pub(crate) type opj_tcd_cblk_dec_t = opj_tcd_cblk_dec;
+
+impl opj_tcd_cblk_dec {
+    pub(crate) fn segs_slice(&self) -> &[opj_tcd_seg_t] {
+        if !self.segs_owned.is_empty() {
+            return &self.segs_owned;
+        }
+        if self.segs.is_null() || self.m_current_max_segs == 0 {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(self.segs, self.m_current_max_segs as usize) }
+    }
+
+    pub(crate) fn segs_slice_mut(&mut self) -> &mut [opj_tcd_seg_t] {
+        if !self.segs_owned.is_empty() {
+            return &mut self.segs_owned;
+        }
+        if self.segs.is_null() || self.m_current_max_segs == 0 {
+            return &mut [];
+        }
+        unsafe { std::slice::from_raw_parts_mut(self.segs, self.m_current_max_segs as usize) }
+    }
+
+    pub(crate) fn chunks_slice(&self) -> &[opj_tcd_seg_data_chunk_t] {
+        if !self.chunks_owned.is_empty() {
+            return &self.chunks_owned;
+        }
+        if self.chunks.is_null() || self.numchunksalloc == 0 {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(self.chunks, self.numchunksalloc as usize) }
+    }
+
+    pub(crate) fn chunks_slice_mut(&mut self) -> &mut [opj_tcd_seg_data_chunk_t] {
+        if !self.chunks_owned.is_empty() {
+            return &mut self.chunks_owned;
+        }
+        if self.chunks.is_null() || self.numchunksalloc == 0 {
+            return &mut [];
+        }
+        unsafe { std::slice::from_raw_parts_mut(self.chunks, self.numchunksalloc as usize) }
+    }
+
+    pub(crate) fn refresh_decode_storage_ptrs(&mut self) {
+        self.segs = if self.segs_owned.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            self.segs_owned.as_mut_ptr()
+        };
+        self.m_current_max_segs = self.segs_owned.len() as OPJ_UINT32;
+        self.chunks = if self.chunks_owned.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            self.chunks_owned.as_mut_ptr()
+        };
+        self.numchunksalloc = self.chunks_owned.len() as OPJ_UINT32;
+    }
+}
 
 #[derive(Copy, Clone, Default)]
 pub(crate) struct opj_tcd_seg_data_chunk {

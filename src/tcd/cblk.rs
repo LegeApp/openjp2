@@ -96,38 +96,32 @@ pub(super) fn opj_tcd_code_block_dec_allocate(
     mut p_code_block: *mut opj_tcd_cblk_dec_t,
 ) -> OPJ_BOOL {
     unsafe {
-        if (*p_code_block).segs.is_null() {
-            (*p_code_block).segs =
-                opj_calloc(10i32 as size_t, core::mem::size_of::<opj_tcd_seg_t>())
-                    as *mut opj_tcd_seg_t;
-            if (*p_code_block).segs.is_null() {
-                return 0i32;
-            }
-            (*p_code_block).m_current_max_segs = 10 as OPJ_UINT32;
+        if (*p_code_block).segs_owned.is_empty() {
+            (*p_code_block)
+                .segs_owned
+                .resize(10usize, opj_tcd_seg_t::default());
+            (*p_code_block).refresh_decode_storage_ptrs();
         } else {
             /*fprintf(stderr, "Allocate %d elements of code_block->data\n", OPJ_J2K_DEFAULT_NB_SEGS * sizeof(opj_tcd_seg_t));*/
             /* sanitize */
-            let mut l_segs = (*p_code_block).segs; /*(/ 8)*/
-            let mut l_current_max_segs = (*p_code_block).m_current_max_segs; /* (%8) */
-            let mut l_chunks = (*p_code_block).chunks;
-            let mut l_numchunksalloc = (*p_code_block).numchunksalloc;
-            let mut i: OPJ_UINT32 = 0;
             opj_aligned_free((*p_code_block).decoded_data as *mut core::ffi::c_void);
             (*p_code_block).decoded_data = std::ptr::null_mut::<OPJ_INT32>();
-            memset(
-                p_code_block as *mut core::ffi::c_void,
-                0i32,
-                core::mem::size_of::<opj_tcd_cblk_dec_t>(),
-            );
-            (*p_code_block).segs = l_segs;
-            (*p_code_block).m_current_max_segs = l_current_max_segs;
-            i = 0 as OPJ_UINT32;
-            while i < l_current_max_segs {
-                opj_tcd_reinit_segment(&mut *l_segs.offset(i as isize));
-                i += 1;
-            }
-            (*p_code_block).chunks = l_chunks;
-            (*p_code_block).numchunksalloc = l_numchunksalloc
+            let x0 = (*p_code_block).x0;
+            let y0 = (*p_code_block).y0;
+            let x1 = (*p_code_block).x1;
+            let y1 = (*p_code_block).y1;
+            let segs_len = (*p_code_block).segs_owned.len();
+            let chunks_len = (*p_code_block).chunks_owned.len();
+            (*p_code_block) = opj_tcd_cblk_dec_t {
+                x0,
+                y0,
+                x1,
+                y1,
+                segs_owned: vec![opj_tcd_seg_t::default(); segs_len],
+                chunks_owned: vec![opj_tcd_seg_data_chunk_t::default(); chunks_len],
+                ..Default::default()
+            };
+            (*p_code_block).refresh_decode_storage_ptrs();
         }
         1i32
     }
@@ -215,13 +209,13 @@ pub(super) fn opj_tcd_code_block_dec_deallocate(mut p_precinct: *mut opj_tcd_pre
             /*fprintf(stderr,"\t numbps=%d, numlenbits=%d, len=%d, numnewpasses=%d, real_num_segs=%d, m_current_max_segs=%d\n ",
             l_code_block->numbps, l_code_block->numlenbits, l_code_block->len, l_code_block->numnewpasses, l_code_block->real_num_segs, l_code_block->m_current_max_segs );*/
             for l_code_block in (*p_precinct).dec_cblks_slice_mut().iter_mut() {
-                if !l_code_block.segs.is_null() {
+                if l_code_block.segs_owned.is_empty() && !l_code_block.segs.is_null() {
                     let p = l_code_block.segs as *mut core::ffi::c_void;
                     l_code_block.segs = std::ptr::null_mut::<opj_tcd_seg_t>();
                     l_code_block.m_current_max_segs = 0;
                     opj_free(p);
                 }
-                if !l_code_block.chunks.is_null() {
+                if l_code_block.chunks_owned.is_empty() && !l_code_block.chunks.is_null() {
                     let p = l_code_block.chunks as *mut core::ffi::c_void;
                     l_code_block.chunks = std::ptr::null_mut::<opj_tcd_seg_data_chunk_t>();
                     l_code_block.numchunksalloc = 0;
@@ -229,6 +223,9 @@ pub(super) fn opj_tcd_code_block_dec_deallocate(mut p_precinct: *mut opj_tcd_pre
                 }
                 opj_aligned_free(l_code_block.decoded_data as *mut core::ffi::c_void);
                 l_code_block.decoded_data = std::ptr::null_mut::<OPJ_INT32>();
+                l_code_block.segs_owned.clear();
+                l_code_block.chunks_owned.clear();
+                l_code_block.refresh_decode_storage_ptrs();
             }
             if (*p_precinct).dec_cblks_owned.is_empty() {
                 opj_free((*p_precinct).cblks.dec as *mut core::ffi::c_void);
