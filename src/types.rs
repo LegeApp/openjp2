@@ -1675,6 +1675,26 @@ impl opj_tcd_cblk_dec {
         unsafe { std::slice::from_raw_parts_mut(self.chunks, self.numchunksalloc as usize) }
     }
 
+    pub(crate) fn active_segs(&self) -> &[opj_tcd_seg_t] {
+        let len = (self.real_num_segs as usize).min(self.segs_slice().len());
+        &self.segs_slice()[..len]
+    }
+
+    pub(crate) fn active_segs_mut(&mut self) -> &mut [opj_tcd_seg_t] {
+        let len = (self.real_num_segs as usize).min(self.segs_slice_mut().len());
+        &mut self.segs_slice_mut()[..len]
+    }
+
+    pub(crate) fn active_chunks(&self) -> &[opj_tcd_seg_data_chunk_t] {
+        let len = (self.numchunks as usize).min(self.chunks_slice().len());
+        &self.chunks_slice()[..len]
+    }
+
+    pub(crate) fn active_chunks_mut(&mut self) -> &mut [opj_tcd_seg_data_chunk_t] {
+        let len = (self.numchunks as usize).min(self.chunks_slice_mut().len());
+        &mut self.chunks_slice_mut()[..len]
+    }
+
     pub(crate) fn refresh_decode_storage_ptrs(&mut self) {
         self.segs = if self.segs_owned.is_empty() {
             std::ptr::null_mut()

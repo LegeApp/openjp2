@@ -475,8 +475,8 @@ fn opj_t2_read_packet_header(
                             }
                         } else {
                             l_segno = (*l_cblk).numsegs.wrapping_sub(1u32);
-                            if (*(*l_cblk).segs.offset(l_segno as isize)).numpasses
-                                == (*(*l_cblk).segs.offset(l_segno as isize)).maxpasses
+                            if (*l_cblk).segs_slice()[l_segno as usize].numpasses
+                                == (*l_cblk).segs_slice()[l_segno as usize].maxpasses
                             {
                                 l_segno = l_segno.wrapping_add(1);
                                 if opj_t2_init_seg(
@@ -494,14 +494,14 @@ fn opj_t2_read_packet_header(
                         if (&(*p_tcp).tccps)[coord.compno as usize].cblksty & 0x40u32 != 0u32 {
                             loop {
                                 let mut bit_number: OPJ_UINT32 = 0;
-                                (*(*l_cblk).segs.offset(l_segno as isize)).numnewpasses =
+                                (*l_cblk).segs_slice_mut()[l_segno as usize].numnewpasses =
                                     if l_segno == 0u32 {
                                         1u32
                                     } else {
                                         n as OPJ_UINT32
                                     };
                                 bit_number = (*l_cblk).numlenbits.wrapping_add(opj_uint_floorlog2(
-                                    (*(*l_cblk).segs.offset(l_segno as isize)).numnewpasses,
+                                    (*l_cblk).segs_slice()[l_segno as usize].numnewpasses,
                                 ));
                                 if bit_number > 32u32 {
                                     event_msg!(
@@ -512,16 +512,16 @@ fn opj_t2_read_packet_header(
                                     );
                                     return 0i32;
                                 }
-                                (*(*l_cblk).segs.offset(l_segno as isize)).newlen =
+                                (*l_cblk).segs_slice_mut()[l_segno as usize].newlen =
                                     l_bio_storage.read(bit_number);
                                 log::debug!(
                                     "included={} numnewpasses={} increment={} len={}",
                                     l_included,
-                                    (*(*l_cblk).segs.offset(l_segno as isize)).numnewpasses,
+                                    (*l_cblk).segs_slice()[l_segno as usize].numnewpasses,
                                     l_increment,
-                                    (*(*l_cblk).segs.offset(l_segno as isize)).newlen,
+                                    (*l_cblk).segs_slice()[l_segno as usize].newlen,
                                 );
-                                n -= (*(*l_cblk).segs.offset(l_segno as isize)).numnewpasses
+                                n -= (*l_cblk).segs_slice()[l_segno as usize].numnewpasses
                                     as OPJ_INT32;
                                 if n > 0i32 {
                                     l_segno = l_segno.wrapping_add(1);
@@ -542,19 +542,18 @@ fn opj_t2_read_packet_header(
                         } else {
                             loop {
                                 let mut bit_number_0: OPJ_UINT32 = 0;
-                                (*(*l_cblk).segs.offset(l_segno as isize)).numnewpasses =
+                                (*l_cblk).segs_slice_mut()[l_segno as usize].numnewpasses =
                                     opj_int_min(
-                                        (*(*l_cblk).segs.offset(l_segno as isize))
+                                        (*l_cblk).segs_slice()[l_segno as usize]
                                             .maxpasses
                                             .wrapping_sub(
-                                                (*(*l_cblk).segs.offset(l_segno as isize))
-                                                    .numpasses,
+                                                (*l_cblk).segs_slice()[l_segno as usize].numpasses,
                                             ) as OPJ_INT32,
                                         n,
                                     ) as OPJ_UINT32;
                                 bit_number_0 =
                                     (*l_cblk).numlenbits.wrapping_add(opj_uint_floorlog2(
-                                        (*(*l_cblk).segs.offset(l_segno as isize)).numnewpasses,
+                                        (*l_cblk).segs_slice()[l_segno as usize].numnewpasses,
                                     ));
                                 if bit_number_0 > 32u32 {
                                     event_msg!(
@@ -565,16 +564,16 @@ fn opj_t2_read_packet_header(
                                     );
                                     return 0i32;
                                 }
-                                (*(*l_cblk).segs.offset(l_segno as isize)).newlen =
+                                (*l_cblk).segs_slice_mut()[l_segno as usize].newlen =
                                     l_bio_storage.read(bit_number_0);
                                 log::debug!(
                                     "included={} numnewpasses={} increment={} len={}",
                                     l_included,
-                                    (*(*l_cblk).segs.offset(l_segno as isize)).numnewpasses,
+                                    (*l_cblk).segs_slice()[l_segno as usize].numnewpasses,
                                     l_increment,
-                                    (*(*l_cblk).segs.offset(l_segno as isize)).newlen,
+                                    (*l_cblk).segs_slice()[l_segno as usize].newlen,
                                 );
-                                n -= (*(*l_cblk).segs.offset(l_segno as isize)).numnewpasses
+                                n -= (*l_cblk).segs_slice()[l_segno as usize].numnewpasses
                                     as OPJ_INT32;
                                 if n > 0i32 {
                                     l_segno = l_segno.wrapping_add(1);
@@ -681,15 +680,15 @@ fn opj_t2_read_packet_data(
                         l_cblk = l_cblk.offset(1)
                     } else {
                         if (*l_cblk).numsegs == 0 {
-                            l_seg = (*l_cblk).segs;
+                            l_seg = &mut (*l_cblk).segs_slice_mut()[0] as *mut opj_tcd_seg_t;
                             (*l_cblk).numsegs = (*l_cblk).numsegs.wrapping_add(1)
                         } else {
-                            l_seg = &mut *(*l_cblk)
-                                .segs
-                                .offset((*l_cblk).numsegs.wrapping_sub(1u32) as isize)
+                            l_seg = &mut (*l_cblk).segs_slice_mut()
+                                [(*l_cblk).numsegs.wrapping_sub(1u32) as usize]
                                 as *mut opj_tcd_seg_t;
                             if (*l_seg).numpasses == (*l_seg).maxpasses {
-                                l_seg = l_seg.offset(1);
+                                l_seg = &mut (*l_cblk).segs_slice_mut()[(*l_cblk).numsegs as usize]
+                                    as *mut opj_tcd_seg_t;
                                 (*l_cblk).numsegs = (*l_cblk).numsegs.wrapping_add(1)
                             }
                         }
@@ -833,15 +832,15 @@ fn opj_t2_skip_packet_data(
                         l_cblk = l_cblk.offset(1)
                     } else {
                         if (*l_cblk).numsegs == 0 {
-                            l_seg = (*l_cblk).segs;
+                            l_seg = &mut (*l_cblk).segs_slice_mut()[0] as *mut opj_tcd_seg_t;
                             (*l_cblk).numsegs = (*l_cblk).numsegs.wrapping_add(1)
                         } else {
-                            l_seg = &mut *(*l_cblk)
-                                .segs
-                                .offset((*l_cblk).numsegs.wrapping_sub(1u32) as isize)
+                            l_seg = &mut (*l_cblk).segs_slice_mut()
+                                [(*l_cblk).numsegs.wrapping_sub(1u32) as usize]
                                 as *mut opj_tcd_seg_t;
                             if (*l_seg).numpasses == (*l_seg).maxpasses {
-                                l_seg = l_seg.offset(1);
+                                l_seg = &mut (*l_cblk).segs_slice_mut()[(*l_cblk).numsegs as usize]
+                                    as *mut opj_tcd_seg_t;
                                 (*l_cblk).numsegs = (*l_cblk).numsegs.wrapping_add(1)
                             }
                         }
@@ -924,7 +923,7 @@ fn opj_t2_init_seg(
                 .resize(l_m_current_max_segs as usize, opj_tcd_seg_t::default());
             (*cblk).refresh_decode_storage_ptrs();
         }
-        seg = &mut *(*cblk).segs.offset(index as isize) as *mut opj_tcd_seg_t;
+        seg = &mut (*cblk).segs_slice_mut()[index as usize] as *mut opj_tcd_seg_t;
         opj_tcd_reinit_segment(seg);
         if cblksty & 0x4u32 != 0 {
             (*seg).maxpasses = 1 as OPJ_UINT32
@@ -932,12 +931,12 @@ fn opj_t2_init_seg(
             if first != 0 {
                 (*seg).maxpasses = 10 as OPJ_UINT32
             } else {
-                (*seg).maxpasses =
-                    if (*seg.offset(-1)).maxpasses == 1u32 || (*seg.offset(-1)).maxpasses == 10u32 {
-                        2i32
-                    } else {
-                        1i32
-                    } as OPJ_UINT32
+                let prev_maxpasses = (*cblk).segs_slice()[index.wrapping_sub(1u32) as usize].maxpasses;
+                (*seg).maxpasses = if prev_maxpasses == 1u32 || prev_maxpasses == 10u32 {
+                    2i32
+                } else {
+                    1i32
+                } as OPJ_UINT32
             }
         } else {
             (*seg).maxpasses = 109 as OPJ_UINT32

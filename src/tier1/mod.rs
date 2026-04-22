@@ -2081,16 +2081,11 @@ fn opj_t1_decode_cblk(
         /* the insertion of our synthetic marker might potentially override */
         /* valid codestream of other codeblocks decoded in parallel. */
         if (*cblk).numchunks > 1 || t1.mustuse_cblkdatabuffer != 0 {
-            let mut i: OPJ_UINT32 = 0;
             let mut cblk_len: OPJ_UINT32 = 0;
             /* Compute whole codeblock length from chunk lengths */
             cblk_len = 0 as OPJ_UINT32;
-            i = 0 as OPJ_UINT32;
-            while i < (*cblk).numchunks {
-                cblk_len = (cblk_len as core::ffi::c_uint)
-                    .wrapping_add((*(*cblk).chunks.offset(i as isize)).len)
-                    as OPJ_UINT32;
-                i += 1
+            for chunk in (*cblk).active_chunks().iter() {
+                cblk_len = (cblk_len as core::ffi::c_uint).wrapping_add(chunk.len) as OPJ_UINT32;
             }
             /* Allocate temporary memory if needed */
             let needed = cblk_len
@@ -2109,20 +2104,16 @@ fn opj_t1_decode_cblk(
             /* Concatenate all chunks */
             cblkdata = t1.cblkdatabuffer.as_mut_ptr();
             cblk_len = 0 as OPJ_UINT32;
-            i = 0 as OPJ_UINT32;
-            while i < (*cblk).numchunks {
+            for chunk in (*cblk).active_chunks().iter() {
                 memcpy(
                     cblkdata.offset(cblk_len as isize) as *mut core::ffi::c_void,
-                    (*(*cblk).chunks.offset(i as isize)).data as *const core::ffi::c_void,
-                    (*(*cblk).chunks.offset(i as isize)).len as usize,
+                    chunk.data as *const core::ffi::c_void,
+                    chunk.len as usize,
                 );
-                cblk_len = (cblk_len as core::ffi::c_uint)
-                    .wrapping_add((*(*cblk).chunks.offset(i as isize)).len)
-                    as OPJ_UINT32;
-                i += 1
+                cblk_len = (cblk_len as core::ffi::c_uint).wrapping_add(chunk.len) as OPJ_UINT32;
             }
         } else if (*cblk).numchunks == 1 {
-            cblkdata = (*(*cblk).chunks.offset(0)).data
+            cblkdata = (*cblk).active_chunks()[0].data
         } else {
             /* Not sure if that can happen in practice, but avoid Coverity to */
             /* think we will dereference a null cblkdta pointer */
@@ -2135,8 +2126,7 @@ fn opj_t1_decode_cblk(
         }
         segno = 0 as OPJ_UINT32;
         while segno < (*cblk).real_num_segs {
-            let mut seg: *mut opj_tcd_seg_t =
-                &mut *(*cblk).segs.offset(segno as isize) as *mut opj_tcd_seg_t;
+            let seg = &mut (*cblk).active_segs_mut()[segno as usize] as *mut opj_tcd_seg_t;
             /* BYPASS mode */
             type_0 = if bpno_plus_one <= (*cblk).numbps as OPJ_INT32 - 4i32
                 && passtype < 2
