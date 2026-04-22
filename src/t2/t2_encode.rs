@@ -199,7 +199,6 @@ fn opj_t2_encode_packet(
         let mut l_nb_blocks: OPJ_UINT32 = 0;
         let mut band = std::ptr::null_mut::<opj_tcd_band_t>();
         let mut cblk = std::ptr::null_mut::<opj_tcd_cblk_enc_t>();
-        let mut pass = std::ptr::null_mut::<opj_tcd_pass_t>();
         let mut tilec: *mut opj_tcd_tilecomp_t =
             &mut *(*tile).comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
         let mut res: *mut opj_tcd_resolution_t =
@@ -247,14 +246,14 @@ fn opj_t2_encode_packet(
                         );
                         return 0i32;
                     }
-                    prc =
-                        &mut *(*band).precincts.offset(precno as isize) as *mut opj_tcd_precinct_t;
+                    prc = &mut (*band)
+                        .precincts_slice_mut()[precno as usize] as *mut opj_tcd_precinct_t;
                     opj_tgt_reset((*prc).incltree);
                     opj_tgt_reset((*prc).imsbtree);
-                    l_nb_blocks = (*prc).cw.wrapping_mul((*prc).ch);
+                    l_nb_blocks = (*prc).enc_cblks_slice_mut().len() as OPJ_UINT32;
                     cblkno = 0 as OPJ_UINT32;
                     while cblkno < l_nb_blocks {
-                        cblk = &mut *(*prc).cblks.enc.offset(cblkno as isize)
+                        cblk = &mut (*prc).enc_cblks_slice_mut()[cblkno as usize]
                             as *mut opj_tcd_cblk_enc_t;
                         (*cblk).numpasses = 0 as OPJ_UINT32;
                         opj_tgt_setvalue(
@@ -288,24 +287,24 @@ fn opj_t2_encode_packet(
                     );
                     return 0i32;
                 }
-                prc_0 = &mut *(*band).precincts.offset(precno as isize) as *mut opj_tcd_precinct_t;
-                l_nb_blocks = (*prc_0).cw.wrapping_mul((*prc_0).ch);
-                cblk = (*prc_0).cblks.enc;
+                prc_0 =
+                    &mut (*band).precincts_slice_mut()[precno as usize] as *mut opj_tcd_precinct_t;
+                l_nb_blocks = (*prc_0).enc_cblks_slice_mut().len() as OPJ_UINT32;
                 cblkno = 0 as OPJ_UINT32;
                 while cblkno < l_nb_blocks {
-                    let mut layer: *mut opj_tcd_layer_t =
-                        &mut *(*cblk).layers.offset(layno as isize) as *mut opj_tcd_layer_t;
-                    if (*cblk).numpasses == 0 && (*layer).numpasses != 0 {
+                    cblk = &mut (*prc_0).enc_cblks_slice_mut()[cblkno as usize]
+                        as *mut opj_tcd_cblk_enc_t;
+                    let layer = &mut (*cblk).layers_slice_mut()[layno as usize];
+                    if (*cblk).numpasses == 0 && layer.numpasses != 0 {
                         opj_tgt_setvalue((*prc_0).incltree, cblkno, layno as OPJ_INT32);
                     }
-                    cblk = cblk.offset(1);
                     cblkno += 1;
                 }
-                cblk = (*prc_0).cblks.enc;
                 cblkno = 0 as OPJ_UINT32;
                 while cblkno < l_nb_blocks {
-                    let mut layer_0: *mut opj_tcd_layer_t =
-                        &mut *(*cblk).layers.offset(layno as isize) as *mut opj_tcd_layer_t;
+                    cblk = &mut (*prc_0).enc_cblks_slice_mut()[cblkno as usize]
+                        as *mut opj_tcd_cblk_enc_t;
+                    let layer_0 = &mut (*cblk).layers_slice_mut()[layno as usize];
                     let mut increment = 0 as OPJ_UINT32;
                     let mut nump = 0 as OPJ_UINT32;
                     let mut len = 0 as OPJ_UINT32;
@@ -320,28 +319,27 @@ fn opj_t2_encode_packet(
                             layno.wrapping_add(1u32) as OPJ_INT32,
                         );
                     } else {
-                        bio_storage.putbit(((*layer_0).numpasses != 0u32) as u32);
+                        bio_storage.putbit((layer_0.numpasses != 0u32) as u32);
                     }
-                    if (*layer_0).numpasses == 0 {
-                        cblk = cblk.offset(1)
+                    if layer_0.numpasses == 0 {
                     } else {
                         if (*cblk).numpasses == 0 {
                             (*cblk).numlenbits = 3 as OPJ_UINT32;
                             opj_tgt_encode(&mut bio_storage, (*prc_0).imsbtree, cblkno, 999i32);
                         }
-                        opj_t2_putnumpasses(&mut bio_storage, (*layer_0).numpasses);
-                        l_nb_passes = (*cblk).numpasses.wrapping_add((*layer_0).numpasses);
-                        pass = (*cblk).passes.offset((*cblk).numpasses as isize);
+                        opj_t2_putnumpasses(&mut bio_storage, layer_0.numpasses);
+                        l_nb_passes = (*cblk).numpasses.wrapping_add(layer_0.numpasses);
                         passno = (*cblk).numpasses;
                         while passno < l_nb_passes {
+                            let pass_ref = &(*cblk).passes_slice()[passno as usize];
                             nump = nump.wrapping_add(1);
-                            len =
-                                (len as core::ffi::c_uint).wrapping_add((*pass).len) as OPJ_UINT32;
-                            if (*pass).term
+                            len = (len as core::ffi::c_uint).wrapping_add(pass_ref.len)
+                                as OPJ_UINT32;
+                            if pass_ref.term
                                 || passno
                                     == (*cblk)
                                         .numpasses
-                                        .wrapping_add((*layer_0).numpasses)
+                                        .wrapping_add(layer_0.numpasses)
                                         .wrapping_sub(1u32)
                             {
                                 increment = opj_int_max(
@@ -353,24 +351,23 @@ fn opj_t2_encode_packet(
                                 len = 0 as OPJ_UINT32;
                                 nump = 0 as OPJ_UINT32
                             }
-                            pass = pass.offset(1);
                             passno += 1;
                         }
                         opj_t2_putcommacode(&mut bio_storage, increment as OPJ_INT32);
                         (*cblk).numlenbits = ((*cblk).numlenbits as core::ffi::c_uint)
                             .wrapping_add(increment)
                             as OPJ_UINT32;
-                        pass = (*cblk).passes.offset((*cblk).numpasses as isize);
                         passno = (*cblk).numpasses;
                         while passno < l_nb_passes {
+                            let pass_ref = &(*cblk).passes_slice()[passno as usize];
                             nump = nump.wrapping_add(1);
-                            len =
-                                (len as core::ffi::c_uint).wrapping_add((*pass).len) as OPJ_UINT32;
-                            if (*pass).term
+                            len = (len as core::ffi::c_uint).wrapping_add(pass_ref.len)
+                                as OPJ_UINT32;
+                            if pass_ref.term
                                 || passno
                                     == (*cblk)
                                         .numpasses
-                                        .wrapping_add((*layer_0).numpasses)
+                                        .wrapping_add(layer_0.numpasses)
                                         .wrapping_sub(1u32)
                             {
                                 bio_storage.write(
@@ -384,10 +381,8 @@ fn opj_t2_encode_packet(
                                 len = 0 as OPJ_UINT32;
                                 nump = 0 as OPJ_UINT32
                             }
-                            pass = pass.offset(1);
                             passno += 1;
                         }
-                        cblk = cblk.offset(1)
                     }
                     cblkno += 1;
                 }
@@ -434,24 +429,24 @@ fn opj_t2_encode_packet(
         while packet_empty == 0 && bandno < (*res).numbands {
             let mut prc_1 = std::ptr::null_mut::<opj_tcd_precinct_t>();
             if opj_tcd_is_band_empty(band) == 0 {
-                prc_1 = &mut *(*band).precincts.offset(precno as isize) as *mut opj_tcd_precinct_t;
-                l_nb_blocks = (*prc_1).cw.wrapping_mul((*prc_1).ch);
-                cblk = (*prc_1).cblks.enc;
+                prc_1 =
+                    &mut (*band).precincts_slice_mut()[precno as usize] as *mut opj_tcd_precinct_t;
+                l_nb_blocks = (*prc_1).enc_cblks_slice_mut().len() as OPJ_UINT32;
                 cblkno = 0 as OPJ_UINT32;
                 while cblkno < l_nb_blocks {
-                    let mut layer_1: *mut opj_tcd_layer_t =
-                        &mut *(*cblk).layers.offset(layno as isize) as *mut opj_tcd_layer_t;
-                    if (*layer_1).numpasses == 0 {
-                        cblk = cblk.offset(1)
+                    cblk = &mut (*prc_1).enc_cblks_slice_mut()[cblkno as usize]
+                        as *mut opj_tcd_cblk_enc_t;
+                    let layer_1 = &mut (*cblk).layers_slice_mut()[layno as usize];
+                    if layer_1.numpasses == 0 {
                     } else {
-                        if (*layer_1).len > length {
+                        if layer_1.len > length {
                             if p_t2_mode as core::ffi::c_uint == FINAL_PASS as core::ffi::c_uint {
                                 event_msg!(
                                     p_manager,
                                     EVT_ERROR,
                                     "opj_t2_encode_packet(): only %u bytes remaining in output buffer. %u needed.\n",
                                     length,
-                                    (*layer_1).len
+                                    layer_1.len
                                 );
                             }
                             return 0i32;
@@ -459,15 +454,15 @@ fn opj_t2_encode_packet(
                         if p_t2_mode == FINAL_PASS {
                             memcpy(
                                 c as *mut core::ffi::c_void,
-                                (*layer_1).data as *const core::ffi::c_void,
-                                (*layer_1).len as usize,
+                                layer_1.data as *const core::ffi::c_void,
+                                layer_1.len as usize,
                             );
                         }
                         (*cblk).numpasses = ((*cblk).numpasses as core::ffi::c_uint)
-                            .wrapping_add((*layer_1).numpasses)
+                            .wrapping_add(layer_1.numpasses)
                             as OPJ_UINT32;
-                        c = c.offset((*layer_1).len as isize);
-                        length = (length as core::ffi::c_uint).wrapping_sub((*layer_1).len)
+                        c = c.offset(layer_1.len as isize);
+                        length = (length as core::ffi::c_uint).wrapping_sub(layer_1.len)
                             as OPJ_UINT32;
                         if !cstr_info.is_null() && (*cstr_info).index_write != 0 {
                             let mut info_PK_0: *mut opj_packet_info_t =
@@ -475,12 +470,11 @@ fn opj_t2_encode_packet(
                                     .packet
                                     .offset((*cstr_info).packno as isize)
                                     as *mut opj_packet_info_t;
-                            (*info_PK_0).disto += (*layer_1).disto;
+                            (*info_PK_0).disto += layer_1.disto;
                             if (*cstr_info).D_max < (*info_PK_0).disto {
                                 (*cstr_info).D_max = (*info_PK_0).disto
                             }
                         }
-                        cblk = cblk.offset(1)
                     }
                     cblkno += 1;
                 }

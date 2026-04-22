@@ -1922,9 +1922,9 @@ pub(crate) fn opj_t1_decode_cblks(
                 let mut band: *mut opj_tcd_band_t =
                     &mut *(*res).bands.as_mut_ptr().offset(bandno as isize) as *mut opj_tcd_band_t;
                 precno = 0 as OPJ_UINT32;
-                while precno < (*res).pw.wrapping_mul((*res).ph) {
+                while precno < (*band).precincts_slice_mut().len() as OPJ_UINT32 {
                     let mut precinct: *mut opj_tcd_precinct_t =
-                        &mut *(*band).precincts.offset(precno as isize) as *mut opj_tcd_precinct_t;
+                        &mut (*band).precincts_slice_mut()[precno as usize] as *mut opj_tcd_precinct_t;
                     if opj_tcd_is_subband_area_of_interest(
                         tcd,
                         (*tilec).compno,
@@ -2425,34 +2425,29 @@ pub(crate) fn opj_t1_encode_cblks(
         (*tile).distotile = 0 as OPJ_FLOAT64;
         compno = 0 as OPJ_UINT32;
         while compno < (*tile).numcomps {
-            let mut tilec: *mut opj_tcd_tilecomp_t =
-                &mut *(*tile).comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
+            let tilec = &mut (*tile).comps_slice_mut()[compno as usize] as *mut opj_tcd_tilecomp_t;
             let mut tccp: *mut opj_tccp_t =
                 &mut (&mut (*tcp).tccps)[compno as usize] as *mut opj_tccp_t;
             resno = 0 as OPJ_UINT32;
             while resno < (*tilec).numresolutions {
-                let mut res: *mut opj_tcd_resolution_t =
-                    &mut *(*tilec).resolutions.offset(resno as isize) as *mut opj_tcd_resolution_t;
+                let res =
+                    &mut (*tilec).resolutions_slice_mut()[resno as usize] as *mut opj_tcd_resolution_t;
                 bandno = 0 as OPJ_UINT32;
                 while bandno < (*res).numbands {
-                    let mut band: *mut opj_tcd_band_t =
-                        &mut *(*res).bands.as_mut_ptr().offset(bandno as isize)
-                            as *mut opj_tcd_band_t;
+                    let band = &mut (*res).bands[bandno as usize] as *mut opj_tcd_band_t;
                     /* resno  */
                     /* bandno */
                     /* precno */
                     /* Skip empty bands */
                     if opj_tcd_is_band_empty(band) == 0 {
                         precno = 0 as OPJ_UINT32;
-                        while precno < (*res).pw.wrapping_mul((*res).ph) {
-                            let mut prc: *mut opj_tcd_precinct_t =
-                                &mut *(*band).precincts.offset(precno as isize)
-                                    as *mut opj_tcd_precinct_t;
+                        while precno < (*band).precincts_slice_mut().len() as OPJ_UINT32 {
+                            let prc = &mut (*band).precincts_slice_mut()[precno as usize]
+                                as *mut opj_tcd_precinct_t;
                             cblkno = 0 as OPJ_UINT32;
-                            while cblkno < (*prc).cw.wrapping_mul((*prc).ch) {
-                                let mut cblk: *mut opj_tcd_cblk_enc_t =
-                                    &mut *(*prc).cblks.enc.offset(cblkno as isize)
-                                        as *mut opj_tcd_cblk_enc_t;
+                            while cblkno < (*prc).enc_cblks_slice_mut().len() as OPJ_UINT32 {
+                                let cblk = &mut (*prc).enc_cblks_slice_mut()[cblkno as usize]
+                                    as *mut opj_tcd_cblk_enc_t;
                                 let job =
                                     Box::into_raw(Box::new(opj_t1_cblk_encode_processing_job_t {
                                         compno,
@@ -2596,8 +2591,11 @@ fn opj_t1_encode_cblk(
 
         passno = 0 as OPJ_UINT32;
         while bpno >= 0i32 {
-            let mut pass: *mut opj_tcd_pass_t =
-                &mut *(*cblk).passes.offset(passno as isize) as *mut opj_tcd_pass_t;
+            let prev_term = if passno > 0 {
+                (*cblk).passes_slice()[passno.wrapping_sub(1) as usize].term
+            } else {
+                false
+            };
             type_0 = if bpno < (*cblk).numbps as OPJ_INT32 - 4i32
                 && passtype < 2
                 && cblksty & 0x1 != 0
@@ -2607,7 +2605,7 @@ fn opj_t1_encode_cblk(
                 0i32
             } as OPJ_BYTE;
             /* If the previous pass was terminating, we need to reset the encoder */
-            if passno > 0 && (*(*cblk).passes.offset(passno.wrapping_sub(1) as isize)).term {
+            if prev_term {
                 if type_0 as core::ffi::c_int == 1i32 {
                     opj_mqc_bypass_init_enc(&mut t1.mqc);
                 } else {
@@ -2644,7 +2642,10 @@ fn opj_t1_encode_cblk(
                 mct_numcomps,
             );
             cumwmsedec += tempwmsedec;
-            (*pass).distortiondec = cumwmsedec;
+            {
+                let pass = &mut (*cblk).passes_slice_mut()[passno as usize];
+                pass.distortiondec = cumwmsedec;
+            }
             if opj_t1_enc_is_term_pass(cblk, cblksty, bpno, passtype) != 0 {
                 /* If it is a terminated pass, terminate it */
                 if type_0 as core::ffi::c_int == 1i32 {
@@ -2654,8 +2655,9 @@ fn opj_t1_encode_cblk(
                 } else {
                     opj_mqc_flush(&mut t1.mqc);
                 }
-                (*pass).term = true;
-                (*pass).rate = opj_mqc_numbytes(&mut t1.mqc)
+                let pass = &mut (*cblk).passes_slice_mut()[passno as usize];
+                pass.term = true;
+                pass.rate = opj_mqc_numbytes(&mut t1.mqc)
             } else {
                 /* Non terminated pass */
                 let mut rate_extra_bytes: OPJ_UINT32 = 0;
@@ -2665,8 +2667,9 @@ fn opj_t1_encode_cblk(
                 } else {
                     rate_extra_bytes = 3 as OPJ_UINT32
                 }
-                (*pass).term = false;
-                (*pass).rate = opj_mqc_numbytes(&mut t1.mqc).wrapping_add(rate_extra_bytes)
+                let pass = &mut (*cblk).passes_slice_mut()[passno as usize];
+                pass.term = false;
+                pass.rate = opj_mqc_numbytes(&mut t1.mqc).wrapping_add(rate_extra_bytes)
             }
             passtype = passtype.wrapping_add(1);
             if passtype == 3 {
@@ -2686,32 +2689,31 @@ fn opj_t1_encode_cblk(
             passno = (*cblk).totalpasses;
             while passno > 0 {
                 passno = passno.wrapping_sub(1);
-                let mut pass_0: *mut opj_tcd_pass_t =
-                    &mut *(*cblk).passes.offset(passno as isize) as *mut opj_tcd_pass_t;
-                if (*pass_0).rate > last_pass_rate {
-                    (*pass_0).rate = last_pass_rate
+                let pass_0 = &mut (*cblk).passes_slice_mut()[passno as usize];
+                if pass_0.rate > last_pass_rate {
+                    pass_0.rate = last_pass_rate
                 } else {
-                    last_pass_rate = (*pass_0).rate
+                    last_pass_rate = pass_0.rate
                 }
             }
         }
         passno = 0 as OPJ_UINT32;
         while passno < (*cblk).totalpasses {
-            let mut pass_1: *mut opj_tcd_pass_t =
-                &mut *(*cblk).passes.offset(passno as isize) as *mut opj_tcd_pass_t;
-            /* Prevent generation of FF as last data byte of a pass*/
-            /* For terminating passes, the flushing procedure ensured this already */
-            assert!((*pass_1).rate > 0);
-            if *(*cblk).data.offset((*pass_1).rate.wrapping_sub(1) as isize) as core::ffi::c_int
-                == 0xffi32
-            {
-                (*pass_1).rate = (*pass_1).rate.wrapping_sub(1)
-            }
-            (*pass_1).len = (*pass_1).rate.wrapping_sub(if passno == 0 {
+            let prev_rate = if passno == 0 {
                 0
             } else {
-                (*(*cblk).passes.offset(passno.wrapping_sub(1) as isize)).rate
-            });
+                (*cblk).passes_slice()[passno.wrapping_sub(1) as usize].rate
+            };
+            let pass_1 = &mut (*cblk).passes_slice_mut()[passno as usize];
+            /* Prevent generation of FF as last data byte of a pass*/
+            /* For terminating passes, the flushing procedure ensured this already */
+            assert!(pass_1.rate > 0);
+            if *(*cblk).data.offset(pass_1.rate.wrapping_sub(1) as isize) as core::ffi::c_int
+                == 0xffi32
+            {
+                pass_1.rate = pass_1.rate.wrapping_sub(1)
+            }
+            pass_1.len = pass_1.rate.wrapping_sub(prev_rate);
             passno += 1;
         }
         cumwmsedec

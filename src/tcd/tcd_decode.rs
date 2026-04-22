@@ -2,7 +2,6 @@
 
 use crate::dwt::*;
 use crate::event::*;
-use crate::foundation::consts::*;
 use crate::foundation::math::*;
 use crate::mct::*;
 use crate::openjpeg::*;
@@ -161,7 +160,7 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
             /* A bit inefficient: we process more data than needed if */
             /* resno_decoded < l_tile_comp->minimum_num_resolutions-1, */
             /* but we would need to take into account a stride then */
-            let res_comp0 = tile_comps[0].resolutions_slice()[min_res_idx];
+            let res_comp0 = &tile_comps[0].resolutions_slice()[min_res_idx];
             l_samples = (res_comp0.x1 - res_comp0.x0) as OPJ_SIZE_T
                 * (res_comp0.y1 - res_comp0.y0) as OPJ_SIZE_T;
             if numcomps_u32 >= 3u32
@@ -179,8 +178,8 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
             }
             if numcomps_u32 >= 3u32 {
                 /* testcase 1336.pdf.asan.47.376 */
-                let res_comp1 = tile_comps[1].resolutions_slice()[min_res_idx];
-                let res_comp2 = tile_comps[2].resolutions_slice()[min_res_idx];
+                let res_comp1 = &tile_comps[1].resolutions_slice()[min_res_idx];
+                let res_comp2 = &tile_comps[2].resolutions_slice()[min_res_idx];
                 if image_comps[0].resno_decoded != image_comps[1].resno_decoded
                     || image_comps[0].resno_decoded != image_comps[2].resno_decoded
                     || (res_comp1.x1 - res_comp1.x0) as OPJ_SIZE_T
@@ -200,15 +199,15 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
             }
         } else {
             let res_comp0 =
-                tile_comps[0].resolutions_slice()[image_comps[0].resno_decoded as usize];
+                &tile_comps[0].resolutions_slice()[image_comps[0].resno_decoded as usize];
             l_samples = res_comp0.win_x1.wrapping_sub(res_comp0.win_x0) as OPJ_SIZE_T
                 * res_comp0.win_y1.wrapping_sub(res_comp0.win_y0) as OPJ_SIZE_T;
             if numcomps_u32 >= 3u32 {
                 /* testcase 1336.pdf.asan.47.376 */
                 let res_comp1 =
-                    tile_comps[1].resolutions_slice()[image_comps[1].resno_decoded as usize];
+                    &tile_comps[1].resolutions_slice()[image_comps[1].resno_decoded as usize];
                 let res_comp2 =
-                    tile_comps[2].resolutions_slice()[image_comps[2].resno_decoded as usize];
+                    &tile_comps[2].resolutions_slice()[image_comps[2].resno_decoded as usize];
                 if image_comps[0].resno_decoded != image_comps[1].resno_decoded
                     || image_comps[0].resno_decoded != image_comps[2].resno_decoded
                     || res_comp1.win_x1.wrapping_sub(res_comp1.win_x0) as OPJ_SIZE_T
@@ -450,7 +449,7 @@ pub(crate) fn opj_tcd_decode_tile(
                     continue;
                 }
                 let l_res =
-                    tilec.resolutions_slice()[tilec.minimum_num_resolutions.wrapping_sub(1) as usize];
+                    &tilec.resolutions_slice()[tilec.minimum_num_resolutions.wrapping_sub(1) as usize];
                 /* compute l_data_size with overflow check */
                 /* issue 733, l_data_size == 0U, probably something wrong should be checked before getting here */
                 let res_w = (l_res.x1 - l_res.x0) as usize;
@@ -567,7 +566,7 @@ pub(crate) fn opj_tcd_decode_tile(
                 tile_comps_dw.iter_mut().zip(img_comps_dw.iter_mut()).enumerate()
             {
                 let (w, h) = {
-                    let res = tilec.resolutions_slice()[img_comp.resno_decoded as usize];
+                    let res = &tilec.resolutions_slice()[img_comp.resno_decoded as usize];
                     (
                         res.win_x1.wrapping_sub(res.win_x0) as usize,
                         res.win_y1.wrapping_sub(res.win_y0) as usize,
@@ -649,11 +648,11 @@ pub(crate) fn opj_tcd_update_tile_data(p_tcd: &mut opj_tcd, mut p_dest: &mut [u8
         for (l_tilec, l_img_comp) in l_tilec.iter().zip(l_img_comp.iter()) {
             let mut l_size_comp = l_img_comp.prec >> 3i32;
             let l_remaining = l_img_comp.prec & 7u32;
-            let l_res = l_tilec.resolutions_slice()[l_img_comp.resno_decoded as usize];
+            let l_res = &l_tilec.resolutions_slice()[l_img_comp.resno_decoded as usize];
             let l_src = if p_tcd.whole_tile_decoding != 0 {
                 l_width = (l_res.x1 - l_res.x0) as usize;
                 l_height = (l_res.y1 - l_res.y0) as usize;
-                let min_res = l_tilec.resolutions_slice()
+                let min_res = &l_tilec.resolutions_slice()
                     [l_tilec.minimum_num_resolutions.wrapping_sub(1) as usize];
                 l_stride = (min_res.x1 - min_res.x0) as usize - l_width;
                 let needed_len = l_height * (l_width + l_stride);

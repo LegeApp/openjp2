@@ -3,8 +3,8 @@
 use crate::openjpeg::*;
 
 /// Matches legacy `opj_calloc(100, sizeof(...))` for encoder code-block side tables.
-pub(super) const TCD_ENC_CBLK_LAYERS_CAP: usize = 100;
-pub(super) const TCD_ENC_CBLK_PASSES_CAP: usize = 100;
+pub(crate) const TCD_ENC_CBLK_LAYERS_CAP: usize = 100;
+pub(crate) const TCD_ENC_CBLK_PASSES_CAP: usize = 100;
 
 mod cblk;
 mod free_tile;

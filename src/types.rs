@@ -635,6 +635,11 @@ impl Clone for opj_tcd {
             .map(|v| v.as_mut_ptr())
             .unwrap_or(std::ptr::null_mut());
         let mut tile_comps_owned = self.tile_comps_owned.clone();
+        if let Some(tile_comps) = tile_comps_owned.as_mut() {
+            for tile_comp in tile_comps.iter_mut() {
+                tile_comp.refresh_owned_pointers();
+            }
+        }
         let mut tcd_image = self.tcd_image.clone();
         tcd_image.tiles.comps = tile_comps_owned
             .as_mut()
@@ -1118,7 +1123,7 @@ pub struct TileInfo {
     pub go_on: bool,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct opj_tcd_tilecomp {
     pub x0: OPJ_INT32,
     pub y0: OPJ_INT32,
@@ -1128,6 +1133,7 @@ pub(crate) struct opj_tcd_tilecomp {
     pub numresolutions: OPJ_UINT32,
     pub minimum_num_resolutions: OPJ_UINT32,
     pub resolutions: *mut opj_tcd_resolution_t,
+    pub resolutions_owned: alloc::vec::Vec<opj_tcd_resolution_t>,
     pub resolutions_size: OPJ_UINT32,
     pub data: *mut OPJ_INT32,
     pub ownsData: OPJ_BOOL,
@@ -1150,6 +1156,10 @@ impl opj_tcd_tilecomp {
 
     /// Resolutions as a shared slice (length = `self.numresolutions`).
     pub(crate) fn resolutions_slice(&self) -> &[opj_tcd_resolution_t] {
+        if !self.resolutions_owned.is_empty() {
+            let len = (self.numresolutions as usize).min(self.resolutions_owned.len());
+            return &self.resolutions_owned[..len];
+        }
         if self.resolutions.is_null() || self.numresolutions == 0 {
             return &[];
         }
@@ -1158,10 +1168,39 @@ impl opj_tcd_tilecomp {
 
     /// Resolutions as a mutable slice (length = `self.numresolutions`).
     pub(crate) fn resolutions_slice_mut(&mut self) -> &mut [opj_tcd_resolution_t] {
+        if !self.resolutions_owned.is_empty() {
+            let len = (self.numresolutions as usize).min(self.resolutions_owned.len());
+            return &mut self.resolutions_owned[..len];
+        }
         if self.resolutions.is_null() || self.numresolutions == 0 {
             return &mut [];
         }
         unsafe { std::slice::from_raw_parts_mut(self.resolutions, self.numresolutions as usize) }
+    }
+
+    pub(crate) fn refresh_resolution_ptr(&mut self) {
+        self.resolutions = if self.resolutions_owned.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            self.resolutions_owned.as_mut_ptr()
+        };
+        self.resolutions_size = (self.resolutions_owned.len() * core::mem::size_of::<opj_tcd_resolution_t>())
+            as OPJ_UINT32;
+    }
+
+    pub(crate) fn refresh_owned_pointers(&mut self) {
+        for resolution in self.resolutions_owned.iter_mut() {
+            for band in resolution.bands.iter_mut() {
+                band.refresh_precinct_ptr();
+                for precinct in band.precincts_owned.iter_mut() {
+                    precinct.refresh_cblk_ptrs();
+                    for cblk in precinct.enc_cblks_owned.iter_mut() {
+                        cblk.refresh_side_table_ptrs();
+                    }
+                }
+            }
+        }
+        self.refresh_resolution_ptr();
     }
 
     pub(crate) fn data_i32_slice(&self) -> &[i32] {
@@ -1357,7 +1396,7 @@ impl opj_tcd_tilecomp {
     }
 }
 
-#[derive(Copy, Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct opj_tcd_resolution {
     pub x0: OPJ_INT32,
     pub y0: OPJ_INT32,
@@ -1374,7 +1413,7 @@ pub(crate) struct opj_tcd_resolution {
 }
 pub(crate) type opj_tcd_resolution_t = opj_tcd_resolution;
 
-#[derive(Copy, Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct opj_tcd_band {
     pub x0: OPJ_INT32,
     pub y0: OPJ_INT32,
@@ -1382,13 +1421,50 @@ pub(crate) struct opj_tcd_band {
     pub y1: OPJ_INT32,
     pub bandno: OPJ_UINT32,
     pub precincts: *mut opj_tcd_precinct_t,
+    pub precincts_owned: alloc::vec::Vec<opj_tcd_precinct_t>,
     pub precincts_data_size: OPJ_UINT32,
     pub numbps: OPJ_INT32,
     pub stepsize: OPJ_FLOAT32,
 }
 pub(crate) type opj_tcd_band_t = opj_tcd_band;
 
-#[derive(Copy, Clone)]
+impl opj_tcd_band {
+    pub(crate) fn precincts_slice(&self) -> &[opj_tcd_precinct_t] {
+        if !self.precincts_owned.is_empty() {
+            return &self.precincts_owned;
+        }
+        let count = (self.precincts_data_size as usize)
+            / core::mem::size_of::<opj_tcd_precinct_t>();
+        if self.precincts.is_null() || count == 0 {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(self.precincts, count) }
+    }
+
+    pub(crate) fn precincts_slice_mut(&mut self) -> &mut [opj_tcd_precinct_t] {
+        if !self.precincts_owned.is_empty() {
+            return &mut self.precincts_owned;
+        }
+        let count = (self.precincts_data_size as usize)
+            / core::mem::size_of::<opj_tcd_precinct_t>();
+        if self.precincts.is_null() || count == 0 {
+            return &mut [];
+        }
+        unsafe { std::slice::from_raw_parts_mut(self.precincts, count) }
+    }
+
+    pub(crate) fn refresh_precinct_ptr(&mut self) {
+        self.precincts = if self.precincts_owned.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            self.precincts_owned.as_mut_ptr()
+        };
+        self.precincts_data_size =
+            (self.precincts_owned.len() * core::mem::size_of::<opj_tcd_precinct_t>()) as OPJ_UINT32;
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct opj_tcd_precinct {
     pub x0: OPJ_INT32,
     pub y0: OPJ_INT32,
@@ -1397,11 +1473,103 @@ pub(crate) struct opj_tcd_precinct {
     pub cw: OPJ_UINT32,
     pub ch: OPJ_UINT32,
     pub cblks: C2RustUnnamed_1,
+    pub enc_cblks_owned: alloc::vec::Vec<opj_tcd_cblk_enc_t>,
+    pub dec_cblks_owned: alloc::vec::Vec<opj_tcd_cblk_dec_t>,
     pub block_size: OPJ_UINT32,
     pub incltree: *mut opj_tgt_tree_t,
     pub imsbtree: *mut opj_tgt_tree_t,
 }
 pub(crate) type opj_tcd_precinct_t = opj_tcd_precinct;
+
+impl Default for opj_tcd_precinct {
+    fn default() -> Self {
+        Self {
+            x0: 0,
+            y0: 0,
+            x1: 0,
+            y1: 0,
+            cw: 0,
+            ch: 0,
+            cblks: C2RustUnnamed_1::default(),
+            enc_cblks_owned: alloc::vec::Vec::new(),
+            dec_cblks_owned: alloc::vec::Vec::new(),
+            block_size: 0,
+            incltree: std::ptr::null_mut(),
+            imsbtree: std::ptr::null_mut(),
+        }
+    }
+}
+
+impl opj_tcd_precinct {
+    pub(crate) fn enc_cblks_slice(&self) -> &[opj_tcd_cblk_enc_t] {
+        if !self.enc_cblks_owned.is_empty() {
+            return &self.enc_cblks_owned;
+        }
+        let count =
+            (self.block_size as usize) / core::mem::size_of::<opj_tcd_cblk_enc_t>();
+        let ptr = unsafe { self.cblks.enc };
+        if ptr.is_null() || count == 0 {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(ptr, count) }
+    }
+
+    pub(crate) fn enc_cblks_slice_mut(&mut self) -> &mut [opj_tcd_cblk_enc_t] {
+        if !self.enc_cblks_owned.is_empty() {
+            return &mut self.enc_cblks_owned;
+        }
+        let count =
+            (self.block_size as usize) / core::mem::size_of::<opj_tcd_cblk_enc_t>();
+        let ptr = unsafe { self.cblks.enc };
+        if ptr.is_null() || count == 0 {
+            return &mut [];
+        }
+        unsafe { std::slice::from_raw_parts_mut(ptr, count) }
+    }
+
+    pub(crate) fn dec_cblks_slice(&self) -> &[opj_tcd_cblk_dec_t] {
+        if !self.dec_cblks_owned.is_empty() {
+            return &self.dec_cblks_owned;
+        }
+        let count =
+            (self.block_size as usize) / core::mem::size_of::<opj_tcd_cblk_dec_t>();
+        let ptr = unsafe { self.cblks.dec };
+        if ptr.is_null() || count == 0 {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(ptr, count) }
+    }
+
+    pub(crate) fn dec_cblks_slice_mut(&mut self) -> &mut [opj_tcd_cblk_dec_t] {
+        if !self.dec_cblks_owned.is_empty() {
+            return &mut self.dec_cblks_owned;
+        }
+        let count =
+            (self.block_size as usize) / core::mem::size_of::<opj_tcd_cblk_dec_t>();
+        let ptr = unsafe { self.cblks.dec };
+        if ptr.is_null() || count == 0 {
+            return &mut [];
+        }
+        unsafe { std::slice::from_raw_parts_mut(ptr, count) }
+    }
+
+    pub(crate) fn refresh_cblk_ptrs(&mut self) {
+        self.cblks.blocks = std::ptr::null_mut();
+        if !self.enc_cblks_owned.is_empty() {
+            self.cblks.enc = self.enc_cblks_owned.as_mut_ptr();
+            self.block_size =
+                (self.enc_cblks_owned.len() * core::mem::size_of::<opj_tcd_cblk_enc_t>())
+                    as OPJ_UINT32;
+        } else if !self.dec_cblks_owned.is_empty() {
+            self.cblks.dec = self.dec_cblks_owned.as_mut_ptr();
+            self.block_size =
+                (self.dec_cblks_owned.len() * core::mem::size_of::<opj_tcd_cblk_dec_t>())
+                    as OPJ_UINT32;
+        } else {
+            self.block_size = 0;
+        }
+    }
+}
 
 /// Sentinel parent index for the tag-tree root (no parent).
 pub(crate) const TGT_NO_PARENT: OPJ_UINT32 = OPJ_UINT32::MAX;
@@ -1435,7 +1603,15 @@ pub(crate) union C2RustUnnamed_1 {
     pub blocks: *mut core::ffi::c_void,
 }
 
-#[derive(Copy, Clone)]
+impl Default for C2RustUnnamed_1 {
+    fn default() -> Self {
+        Self {
+            blocks: std::ptr::null_mut(),
+        }
+    }
+}
+
+#[derive(Copy, Clone, Default)]
 pub(crate) struct opj_tcd_cblk_dec {
     pub segs: *mut opj_tcd_seg_t,
     pub chunks: *mut opj_tcd_seg_data_chunk_t,
@@ -1456,14 +1632,14 @@ pub(crate) struct opj_tcd_cblk_dec {
 }
 pub(crate) type opj_tcd_cblk_dec_t = opj_tcd_cblk_dec;
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub(crate) struct opj_tcd_seg_data_chunk {
     pub data: *mut OPJ_BYTE,
     pub len: OPJ_UINT32,
 }
 pub(crate) type opj_tcd_seg_data_chunk_t = opj_tcd_seg_data_chunk;
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub(crate) struct opj_tcd_seg {
     pub len: OPJ_UINT32,
     pub numpasses: OPJ_UINT32,
@@ -1474,11 +1650,13 @@ pub(crate) struct opj_tcd_seg {
 }
 pub(crate) type opj_tcd_seg_t = opj_tcd_seg;
 
-#[derive(Copy, Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct opj_tcd_cblk_enc {
     pub data: *mut OPJ_BYTE,
     pub layers: *mut opj_tcd_layer_t,
+    pub layers_owned: alloc::vec::Vec<opj_tcd_layer_t>,
     pub passes: *mut opj_tcd_pass_t,
+    pub passes_owned: alloc::vec::Vec<opj_tcd_pass_t>,
     pub x0: OPJ_INT32,
     pub y0: OPJ_INT32,
     pub x1: OPJ_INT32,
@@ -1492,7 +1670,66 @@ pub(crate) struct opj_tcd_cblk_enc {
 }
 pub(crate) type opj_tcd_cblk_enc_t = opj_tcd_cblk_enc;
 
-#[derive(Copy, Clone)]
+impl opj_tcd_cblk_enc {
+    pub(crate) fn layers_slice(&self) -> &[opj_tcd_layer_t] {
+        if !self.layers_owned.is_empty() {
+            return &self.layers_owned;
+        }
+        if self.layers.is_null() {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(self.layers, crate::tcd::TCD_ENC_CBLK_LAYERS_CAP) }
+    }
+
+    pub(crate) fn layers_slice_mut(&mut self) -> &mut [opj_tcd_layer_t] {
+        if !self.layers_owned.is_empty() {
+            return &mut self.layers_owned;
+        }
+        if self.layers.is_null() {
+            return &mut [];
+        }
+        unsafe {
+            std::slice::from_raw_parts_mut(self.layers, crate::tcd::TCD_ENC_CBLK_LAYERS_CAP)
+        }
+    }
+
+    pub(crate) fn passes_slice(&self) -> &[opj_tcd_pass_t] {
+        if !self.passes_owned.is_empty() {
+            return &self.passes_owned;
+        }
+        if self.passes.is_null() {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(self.passes, crate::tcd::TCD_ENC_CBLK_PASSES_CAP) }
+    }
+
+    pub(crate) fn passes_slice_mut(&mut self) -> &mut [opj_tcd_pass_t] {
+        if !self.passes_owned.is_empty() {
+            return &mut self.passes_owned;
+        }
+        if self.passes.is_null() {
+            return &mut [];
+        }
+        unsafe {
+            std::slice::from_raw_parts_mut(self.passes, crate::tcd::TCD_ENC_CBLK_PASSES_CAP)
+        }
+    }
+
+    pub(crate) fn refresh_side_table_ptrs(&mut self) {
+        self.layers = if self.layers_owned.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            self.layers_owned.as_mut_ptr()
+        };
+        self.passes = if self.passes_owned.is_empty() {
+            std::ptr::null_mut()
+        } else {
+            self.passes_owned.as_mut_ptr()
+        };
+    }
+}
+
+#[derive(Copy, Clone, Default)]
 pub(crate) struct opj_tcd_pass {
     pub rate: OPJ_UINT32,
     pub distortiondec: OPJ_FLOAT64,
@@ -1501,7 +1738,7 @@ pub(crate) struct opj_tcd_pass {
 }
 pub(crate) type opj_tcd_pass_t = opj_tcd_pass;
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub(crate) struct opj_tcd_layer {
     pub numpasses: OPJ_UINT32,
     pub len: OPJ_UINT32,
