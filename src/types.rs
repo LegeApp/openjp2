@@ -1073,6 +1073,22 @@ pub(crate) struct opj_tcd_tile {
 }
 pub(crate) type opj_tcd_tile_t = opj_tcd_tile;
 
+impl opj_tcd_tile {
+    pub(crate) fn comps_slice(&self) -> &[opj_tcd_tilecomp_t] {
+        if self.comps.is_null() || self.numcomps == 0 {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(self.comps, self.numcomps as usize) }
+    }
+
+    pub(crate) fn comps_slice_mut(&mut self) -> &mut [opj_tcd_tilecomp_t] {
+        if self.comps.is_null() || self.numcomps == 0 {
+            return &mut [];
+        }
+        unsafe { std::slice::from_raw_parts_mut(self.comps, self.numcomps as usize) }
+    }
+}
+
 impl Default for opj_tcd_tile {
     fn default() -> Self {
         Self {
@@ -1127,6 +1143,11 @@ pub(crate) struct opj_tcd_tilecomp {
 pub(crate) type opj_tcd_tilecomp_t = opj_tcd_tilecomp;
 
 impl opj_tcd_tilecomp {
+    #[inline]
+    pub(crate) fn pixel_len(&self) -> usize {
+        (self.x1 - self.x0) as usize * (self.y1 - self.y0) as usize
+    }
+
     /// Resolutions as a shared slice (length = `self.numresolutions`).
     pub(crate) fn resolutions_slice(&self) -> &[opj_tcd_resolution_t] {
         if self.resolutions.is_null() || self.numresolutions == 0 {
@@ -1143,6 +1164,46 @@ impl opj_tcd_tilecomp {
         unsafe { std::slice::from_raw_parts_mut(self.resolutions, self.numresolutions as usize) }
     }
 
+    pub(crate) fn data_i32_slice(&self) -> &[i32] {
+        let data_len = self.pixel_len();
+        if self.data.is_null() || data_len == 0 {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(self.data, data_len) }
+    }
+
+    pub(crate) fn data_i32_slice_mut(&mut self) -> &mut [i32] {
+        let data_len = self.pixel_len();
+        if self.data.is_null() || data_len == 0 {
+            return &mut [];
+        }
+        unsafe { std::slice::from_raw_parts_mut(self.data, data_len) }
+    }
+
+    pub(crate) fn data_f32_slice_mut(&mut self) -> &mut [f32] {
+        let data_len = self.pixel_len();
+        if self.data.is_null() || data_len == 0 {
+            return &mut [];
+        }
+        unsafe { std::slice::from_raw_parts_mut(self.data as *mut f32, data_len) }
+    }
+
+    pub(crate) fn data_win_i32_slice_mut(&mut self, numres: usize) -> &mut [i32] {
+        let resolutions = self.resolutions_slice();
+        let win_len = if numres == 0 || resolutions.is_empty() || numres > resolutions.len() {
+            0
+        } else {
+            let tr_max = &resolutions[numres - 1];
+            let win_w = tr_max.win_x1.wrapping_sub(tr_max.win_x0) as usize;
+            let win_h = tr_max.win_y1.wrapping_sub(tr_max.win_y0) as usize;
+            win_w.saturating_mul(win_h)
+        };
+        if self.data_win.is_null() || win_len == 0 {
+            return &mut [];
+        }
+        unsafe { std::slice::from_raw_parts_mut(self.data_win, win_len) }
+    }
+
     /// Returns `(resolutions, tile_data)` for 5-3 integer DWT encode.
     ///
     /// Concentrates the `from_raw_parts` calls needed to build a DWT encode view.
@@ -1151,17 +1212,19 @@ impl opj_tcd_tilecomp {
         &'a mut self,
     ) -> (&'a [opj_tcd_resolution_t], &'a mut [i32]) {
         let numres = self.numresolutions as usize;
-        let data_len = (self.x1 - self.x0) as usize * (self.y1 - self.y0) as usize;
+        let resolutions_ptr = self.resolutions;
+        let data_ptr = self.data;
+        let data_len = self.pixel_len();
         unsafe {
-            let resolutions = if self.resolutions.is_null() || numres == 0 {
+            let resolutions = if resolutions_ptr.is_null() || numres == 0 {
                 &[]
             } else {
-                std::slice::from_raw_parts(self.resolutions, numres)
+                std::slice::from_raw_parts(resolutions_ptr, numres)
             };
-            let data = if self.data.is_null() || data_len == 0 {
+            let data = if data_ptr.is_null() || data_len == 0 {
                 &mut []
             } else {
-                std::slice::from_raw_parts_mut(self.data, data_len)
+                std::slice::from_raw_parts_mut(data_ptr, data_len)
             };
             (resolutions, data)
         }
@@ -1175,17 +1238,19 @@ impl opj_tcd_tilecomp {
         &'a mut self,
     ) -> (&'a [opj_tcd_resolution_t], &'a mut [f32]) {
         let numres = self.numresolutions as usize;
-        let data_len = (self.x1 - self.x0) as usize * (self.y1 - self.y0) as usize;
+        let resolutions_ptr = self.resolutions;
+        let data_ptr = self.data;
+        let data_len = self.pixel_len();
         unsafe {
-            let resolutions = if self.resolutions.is_null() || numres == 0 {
+            let resolutions = if resolutions_ptr.is_null() || numres == 0 {
                 &[]
             } else {
-                std::slice::from_raw_parts(self.resolutions, numres)
+                std::slice::from_raw_parts(resolutions_ptr, numres)
             };
-            let data = if self.data.is_null() || data_len == 0 {
+            let data = if data_ptr.is_null() || data_len == 0 {
                 &mut []
             } else {
-                std::slice::from_raw_parts_mut(self.data as *mut f32, data_len)
+                std::slice::from_raw_parts_mut(data_ptr as *mut f32, data_len)
             };
             (resolutions, data)
         }
@@ -1200,12 +1265,16 @@ impl opj_tcd_tilecomp {
         &'a mut self,
         numres: usize,
     ) -> (&'a [opj_tcd_resolution_t], &'a mut [i32], &'a mut [i32]) {
-        let data_len = (self.x1 - self.x0) as usize * (self.y1 - self.y0) as usize;
+        let numres = numres.min(self.numresolutions as usize);
+        let resolutions_ptr = self.resolutions;
+        let data_ptr = self.data;
+        let data_win_ptr = self.data_win;
+        let data_len = self.pixel_len();
         unsafe {
-            let resolutions = if self.resolutions.is_null() || numres == 0 {
+            let resolutions = if resolutions_ptr.is_null() || numres == 0 {
                 &[]
             } else {
-                std::slice::from_raw_parts(self.resolutions, numres)
+                std::slice::from_raw_parts(resolutions_ptr, numres)
             };
             let win_len = if resolutions.is_empty() {
                 0
@@ -1215,15 +1284,15 @@ impl opj_tcd_tilecomp {
                 let win_h = tr_max.win_y1.wrapping_sub(tr_max.win_y0) as usize;
                 win_w.saturating_mul(win_h)
             };
-            let data = if self.data.is_null() || data_len == 0 {
+            let data = if data_ptr.is_null() || data_len == 0 {
                 &mut []
             } else {
-                std::slice::from_raw_parts_mut(self.data, data_len)
+                std::slice::from_raw_parts_mut(data_ptr, data_len)
             };
-            let data_win = if self.data_win.is_null() || win_len == 0 {
+            let data_win = if data_win_ptr.is_null() || win_len == 0 {
                 &mut []
             } else {
-                std::slice::from_raw_parts_mut(self.data_win, win_len)
+                std::slice::from_raw_parts_mut(data_win_ptr, win_len)
             };
             (resolutions, data, data_win)
         }
@@ -1238,31 +1307,34 @@ impl opj_tcd_tilecomp {
         &'a mut self,
         numres: usize,
     ) -> (&'a [opj_tcd_resolution_t], &'a mut [f32], &'a mut [i32]) {
+        let numres = numres.min(self.numresolutions as usize);
+        let resolutions_ptr = self.resolutions;
+        let data_ptr = self.data;
+        let data_win_ptr = self.data_win;
         unsafe {
-            let resolutions = if self.resolutions.is_null() || numres == 0 {
+            let resolutions = if resolutions_ptr.is_null() || numres == 0 {
                 &[]
             } else {
-                std::slice::from_raw_parts(self.resolutions, numres)
+                std::slice::from_raw_parts(resolutions_ptr, numres)
             };
             let (data_len, win_len) = if resolutions.is_empty() {
                 (0, 0)
             } else {
                 let max_res = &resolutions[numres - 1];
-                let dl =
-                    (max_res.x1 - max_res.x0) as usize * (max_res.y1 - max_res.y0) as usize;
+                let dl = (max_res.x1 - max_res.x0) as usize * (max_res.y1 - max_res.y0) as usize;
                 let win_w = max_res.win_x1.wrapping_sub(max_res.win_x0) as usize;
                 let win_h = max_res.win_y1.wrapping_sub(max_res.win_y0) as usize;
                 (dl, win_w.saturating_mul(win_h))
             };
-            let data = if self.data.is_null() || data_len == 0 {
+            let data = if data_ptr.is_null() || data_len == 0 {
                 &mut []
             } else {
-                std::slice::from_raw_parts_mut(self.data as *mut f32, data_len)
+                std::slice::from_raw_parts_mut(data_ptr as *mut f32, data_len)
             };
-            let data_win = if self.data_win.is_null() || win_len == 0 {
+            let data_win = if data_win_ptr.is_null() || win_len == 0 {
                 &mut []
             } else {
-                std::slice::from_raw_parts_mut(self.data_win, win_len)
+                std::slice::from_raw_parts_mut(data_win_ptr, win_len)
             };
             (resolutions, data, data_win)
         }

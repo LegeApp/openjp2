@@ -40,10 +40,8 @@ pub(super) fn opj_tcd_makelayer(
         let mut cblkno: OPJ_UINT32 = 0;
         let mut passno: OPJ_UINT32 = 0;
         let mut layer_allocation_is_same = true;
-        tcd.tcd_image.tiles.distolayer[layno as usize] = 0 as OPJ_FLOAT64;
-        let numcomps = tcd.tcd_image.tiles.numcomps as usize;
-        let tile_comps =
-            std::slice::from_raw_parts_mut(tcd.tcd_image.tiles.comps, numcomps);
+        let mut distolayer = 0 as OPJ_FLOAT64;
+        let tile_comps = tcd.tcd_image.tiles.comps_slice_mut();
         for tilec in tile_comps.iter_mut() {
             for res in tilec.resolutions_slice_mut().iter_mut() {
                 bandno = 0 as OPJ_UINT32;
@@ -155,8 +153,7 @@ pub(super) fn opj_tcd_makelayer(
                                                 ))
                                                 .distortiondec
                                     }
-                                    tcd.tcd_image.tiles.distolayer[layno as usize] +=
-                                        (*layer).disto;
+                                    distolayer += (*layer).disto;
                                     if final_0 != 0 {
                                         (*cblk).numpassesinlayers = n
                                     }
@@ -170,6 +167,7 @@ pub(super) fn opj_tcd_makelayer(
                 }
             }
         }
+        tcd.tcd_image.tiles.distolayer[layno as usize] = distolayer;
         layer_allocation_is_same
     }
 }
@@ -193,9 +191,7 @@ pub(super) fn opj_tcd_makelayer_fixed(
         let mut k: OPJ_UINT32 = 0;
         let mut cp = tcd.cp;
         let mut tcd_tcp = tcd.tcp;
-        let numcomps_fixed = tcd.tcd_image.tiles.numcomps as usize;
-        let tile_comps_fixed =
-            std::slice::from_raw_parts_mut(tcd.tcd_image.tiles.comps, numcomps_fixed);
+        let tile_comps_fixed = tcd.tcd_image.tiles.comps_slice_mut();
         for (compno, tilec) in tile_comps_fixed.iter_mut().enumerate() {
             i = 0 as OPJ_UINT32;
             while i < (*tcd_tcp).numlayers {
@@ -364,10 +360,8 @@ pub(super) fn opj_tcd_rateallocate(
         let mut tcd_tcp = tcd.tcp;
         min = 1.797_693_134_862_315_7e308_f64;
         max = 0 as OPJ_FLOAT64;
-        tcd.tcd_image.tiles.numpix = 0i32;
-        let numcomps_ra = tcd.tcd_image.tiles.numcomps as usize;
-        let tile_comps_ra =
-            std::slice::from_raw_parts_mut(tcd.tcd_image.tiles.comps, numcomps_ra);
+        let mut total_numpix = 0i32;
+        let tile_comps_ra = tcd.tcd_image.tiles.comps_slice_mut();
         for (compno, tilec) in tile_comps_ra.iter_mut().enumerate() {
             tilec.numpix = 0i32;
             resno = 0 as OPJ_UINT32;
@@ -433,7 +427,7 @@ pub(super) fn opj_tcd_rateallocate(
                                 {
                                     let cblk_pix_count =
                                         ((*cblk).x1 - (*cblk).x0) * ((*cblk).y1 - (*cblk).y0);
-                                    tcd.tcd_image.tiles.numpix += cblk_pix_count;
+                                    total_numpix += cblk_pix_count;
                                     tilec.numpix += cblk_pix_count;
                                 }
                                 cblkno += 1;
@@ -454,6 +448,7 @@ pub(super) fn opj_tcd_rateallocate(
                 * tilec.numpix as OPJ_FLOAT64;
         }
 
+        tcd.tcd_image.tiles.numpix = total_numpix;
         /* index file */
         if !cstr_info.is_null() {
             let mut tile_info: *mut opj_tile_info_t =

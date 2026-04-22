@@ -57,21 +57,21 @@ fn opj_tcd_t1_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr)
         let mut ret = 1i32;
         let mut check_pterm = 0i32;
         let numcomps = p_tcd.tcd_image.tiles.numcomps as usize;
-        let tile_comps = std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps);
-        let tccps = std::slice::from_raw_parts_mut((*p_tcd.tcp).tccps.as_mut_ptr(), numcomps);
+        let tile_comp_ptr = p_tcd.tcd_image.tiles.comps_slice_mut().as_mut_ptr();
+        let tccps = &mut (&mut (*p_tcd.tcp).tccps)[..numcomps];
         /* Only enable PTERM check if we decode all layers */
         if (*p_tcd.tcp).num_layers_to_decode == (*p_tcd.tcp).numlayers
             && tccps.first().is_some_and(|tccp| tccp.cblksty & 0x10u32 != 0u32)
         {
             check_pterm = 1i32
         }
-        for (compno, (tile_comp, tccp)) in tile_comps.iter_mut().zip(tccps.iter_mut()).enumerate() {
+        for (compno, tccp) in tccps.iter_mut().enumerate() {
             if !(!p_tcd.used_component.is_null() && *p_tcd.used_component.add(compno) == 0)
             {
                 opj_t1_decode_cblks(
                     p_tcd,
                     &mut ret,
-                    tile_comp as *mut opj_tcd_tilecomp_t,
+                    tile_comp_ptr.add(compno),
                     tccp as *mut opj_tccp_t,
                     p_manager,
                     check_pterm,
@@ -87,17 +87,17 @@ fn opj_tcd_t1_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr)
 fn opj_tcd_dwt_decode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
     unsafe {
         let numcomps = p_tcd.tcd_image.tiles.numcomps as usize;
-        let tile_comps = std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps);
-        let tccps = std::slice::from_raw_parts_mut((*p_tcd.tcp).tccps.as_mut_ptr(), numcomps);
-        let img_comps = std::slice::from_raw_parts_mut((*p_tcd.image).comps, numcomps);
+        let tile_comp_ptr = p_tcd.tcd_image.tiles.comps_slice_mut().as_mut_ptr();
+        let tccps = &mut (&mut (*p_tcd.tcp).tccps)[..numcomps];
+        let img_comp_ptr = (*p_tcd.image)
+            .comps_mut()
+            .map(|comps| comps.as_mut_ptr())
+            .unwrap_or(std::ptr::null_mut());
 
-        for (compno, ((tile_comp, tccp), img_comp)) in tile_comps
-            .iter_mut()
-            .zip(tccps.iter_mut())
-            .zip(img_comps.iter_mut())
-            .enumerate()
-        {
+        for (compno, tccp) in tccps.iter_mut().enumerate() {
             if !(!p_tcd.used_component.is_null() && *p_tcd.used_component.add(compno) == 0) {
+                let tile_comp = &mut *tile_comp_ptr.add(compno);
+                let img_comp = &mut *img_comp_ptr.add(compno);
                 if tccp.qmfbid == 1u32 {
                     let dwt_result;
                     {
@@ -144,8 +144,9 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
     unsafe {
         let l_tcp = p_tcd.tcp;
         let numcomps = p_tcd.tcd_image.tiles.numcomps as usize;
-        let tile_comps = std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps);
-        let image_comps = std::slice::from_raw_parts_mut((*p_tcd.image).comps, numcomps);
+        let numcomps_u32 = p_tcd.tcd_image.tiles.numcomps;
+        let tile_comps = p_tcd.tcd_image.tiles.comps_slice_mut();
+        let image_comps = (*p_tcd.image).comps_mut().unwrap_or(&mut []);
         if tile_comps.is_empty() || image_comps.is_empty() {
             return 1i32;
         }
@@ -163,7 +164,7 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
             let res_comp0 = tile_comps[0].resolutions_slice()[min_res_idx];
             l_samples = (res_comp0.x1 - res_comp0.x0) as OPJ_SIZE_T
                 * (res_comp0.y1 - res_comp0.y0) as OPJ_SIZE_T;
-            if p_tcd.tcd_image.tiles.numcomps >= 3u32
+            if numcomps_u32 >= 3u32
                 && (first_tile_comp.minimum_num_resolutions
                     != tile_comps[1].minimum_num_resolutions
                     || first_tile_comp.minimum_num_resolutions
@@ -176,7 +177,7 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
                 );
                 return 0i32;
             }
-            if p_tcd.tcd_image.tiles.numcomps >= 3u32 {
+            if numcomps_u32 >= 3u32 {
                 /* testcase 1336.pdf.asan.47.376 */
                 let res_comp1 = tile_comps[1].resolutions_slice()[min_res_idx];
                 let res_comp2 = tile_comps[2].resolutions_slice()[min_res_idx];
@@ -202,7 +203,7 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
                 tile_comps[0].resolutions_slice()[image_comps[0].resno_decoded as usize];
             l_samples = res_comp0.win_x1.wrapping_sub(res_comp0.win_x0) as OPJ_SIZE_T
                 * res_comp0.win_y1.wrapping_sub(res_comp0.win_y0) as OPJ_SIZE_T;
-            if p_tcd.tcd_image.tiles.numcomps >= 3u32 {
+            if numcomps_u32 >= 3u32 {
                 /* testcase 1336.pdf.asan.47.376 */
                 let res_comp1 =
                     tile_comps[1].resolutions_slice()[image_comps[1].resno_decoded as usize];
@@ -226,13 +227,13 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
                 }
             }
         }
-        if p_tcd.tcd_image.tiles.numcomps >= 3u32 {
+        if numcomps_u32 >= 3u32 {
             if (*l_tcp).mct == 2u32 {
                 let mut l_data_vec: Vec<*mut OPJ_BYTE> = Vec::new();
                 if (*l_tcp).m_mct_decoding_matrix.is_empty() {
                     return 1i32;
                 }
-                l_data_vec = vec![std::ptr::null_mut(); p_tcd.tcd_image.tiles.numcomps as usize];
+                l_data_vec = vec![std::ptr::null_mut(); numcomps];
                 for (dst, tile_comp) in l_data_vec.iter_mut().zip(tile_comps.iter()) {
                     if p_tcd.whole_tile_decoding != 0 {
                         *dst = tile_comp.data as *mut OPJ_BYTE;
@@ -248,7 +249,7 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
                         (*l_tcp).m_mct_decoding_matrix.as_mut_ptr() as *mut OPJ_BYTE,
                         l_samples,
                         l_data_vec.as_mut_ptr(),
-                        p_tcd.tcd_image.tiles.numcomps,
+                        numcomps_u32,
                         (*(*p_tcd.image).comps).sgnd,
                     );
                 }
@@ -297,7 +298,7 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
                 p_manager,
                 EVT_ERROR,
                 "Number of components (%d) is inconsistent with a MCT. Skip the MCT step.\n",
-                p_tcd.tcd_image.tiles.numcomps,
+                numcomps_u32,
             );
         }
         1i32
@@ -306,19 +307,19 @@ fn opj_tcd_mct_decode(mut p_tcd: &mut opj_tcd, mut p_manager: &mut opj_event_mgr
 fn opj_tcd_dc_level_shift_decode(mut p_tcd: &mut opj_tcd) -> OPJ_BOOL {
     unsafe {
         let numcomps = p_tcd.tcd_image.tiles.numcomps as usize;
-        let tile_comps = std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps);
-        let tccps = std::slice::from_raw_parts_mut((*p_tcd.tcp).tccps.as_mut_ptr(), numcomps);
-        let img_comps = std::slice::from_raw_parts_mut((*p_tcd.image).comps, numcomps);
+        let tile_comp_ptr = p_tcd.tcd_image.tiles.comps_slice_mut().as_mut_ptr();
+        let tccps = &mut (&mut (*p_tcd.tcp).tccps)[..numcomps];
+        let img_comp_ptr = (*p_tcd.image)
+            .comps_mut()
+            .map(|comps| comps.as_mut_ptr())
+            .unwrap_or(std::ptr::null_mut());
 
-        for (compno, ((tile_comp, tccp), img_comp)) in tile_comps
-            .iter_mut()
-            .zip(tccps.iter_mut())
-            .zip(img_comps.iter_mut())
-            .enumerate()
-        {
+        for (compno, tccp) in tccps.iter_mut().enumerate() {
             if !p_tcd.used_component.is_null() && *p_tcd.used_component.add(compno) == 0 {
                 continue;
             }
+            let tile_comp = &mut *tile_comp_ptr.add(compno);
+            let img_comp = &mut *img_comp_ptr.add(compno);
             let resolutions = tile_comp.resolutions_slice();
             let l_res = &resolutions[img_comp.resno_decoded as usize];
             let (l_width, l_height, l_stride, mut l_current_ptr) = if p_tcd.whole_tile_decoding == 0 {
@@ -441,9 +442,7 @@ pub(crate) fn opj_tcd_decode_tile(
             compno += 1;
         }
         if p_tcd.whole_tile_decoding != 0 {
-            let numcomps = (*p_tcd.image).numcomps as usize;
-            let tile_comps_wt =
-                std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps);
+            let tile_comps_wt = p_tcd.tcd_image.tiles.comps_slice_mut();
             for (compno, tilec) in tile_comps_wt.iter_mut().enumerate() {
                 if !p_tcd.used_component.is_null()
                     && *p_tcd.used_component.add(compno) == 0
@@ -488,11 +487,8 @@ pub(crate) fn opj_tcd_decode_tile(
             /* Compute restricted tile-component and tile-resolution coordinates */
             /* of the window of interest, but defer the memory allocation until */
             /* we know the resno_decoded */
-            let numcomps = (*p_tcd.image).numcomps as usize;
-            let tile_comps_pd =
-                std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps);
-            let img_comps_pd =
-                std::slice::from_raw_parts_mut((*p_tcd.image).comps, numcomps);
+            let tile_comps_pd = p_tcd.tcd_image.tiles.comps_slice_mut();
+            let img_comps_pd = (*p_tcd.image).comps_mut().unwrap_or(&mut []);
             for (compno, (tilec, image_comp)) in
                 tile_comps_pd.iter_mut().zip(img_comps_pd.iter_mut()).enumerate()
             {
@@ -565,11 +561,8 @@ pub(crate) fn opj_tcd_decode_tile(
         /* For subtile decoding, now we know the resno_decoded, we can allocate */
         /* the tile data buffer */
         if p_tcd.whole_tile_decoding == 0 {
-            let numcomps2 = (*p_tcd.image).numcomps as usize;
-            let tile_comps_dw =
-                std::slice::from_raw_parts_mut(p_tcd.tcd_image.tiles.comps, numcomps2);
-            let img_comps_dw =
-                std::slice::from_raw_parts_mut((*p_tcd.image).comps, numcomps2);
+            let tile_comps_dw = p_tcd.tcd_image.tiles.comps_slice_mut();
+            let img_comps_dw = (*p_tcd.image).comps_mut().unwrap_or(&mut []);
             for (compno, (tilec, img_comp)) in
                 tile_comps_dw.iter_mut().zip(img_comps_dw.iter_mut()).enumerate()
             {
@@ -651,9 +644,8 @@ pub(crate) fn opj_tcd_update_tile_data(p_tcd: &mut opj_tcd, mut p_dest: &mut [u8
         {
             return 0i32;
         }
-        let numcomps = (*p_tcd.image).numcomps as usize;
-        let mut l_tilec = std::slice::from_raw_parts(p_tcd.tcd_image.tiles.comps, numcomps);
-        let mut l_img_comp = std::slice::from_raw_parts((*p_tcd.image).comps, numcomps);
+        let l_tilec = p_tcd.tcd_image.tiles.comps_slice();
+        let l_img_comp = (*p_tcd.image).comps().unwrap_or(&[]);
         for (l_tilec, l_img_comp) in l_tilec.iter().zip(l_img_comp.iter()) {
             let mut l_size_comp = l_img_comp.prec >> 3i32;
             let l_remaining = l_img_comp.prec & 7u32;
