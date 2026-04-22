@@ -197,12 +197,10 @@ fn opj_t2_encode_packet(
         let precno = coord.precno;
         let layno = coord.layno;
         let mut l_nb_blocks: OPJ_UINT32 = 0;
-        let mut band = std::ptr::null_mut::<opj_tcd_band_t>();
         let mut cblk = std::ptr::null_mut::<opj_tcd_cblk_enc_t>();
-        let mut tilec: *mut opj_tcd_tilecomp_t =
-            &mut *(*tile).comps.offset(compno as isize) as *mut opj_tcd_tilecomp_t;
-        let mut res: *mut opj_tcd_resolution_t =
-            &mut *(*tilec).resolutions.offset(resno as isize) as *mut opj_tcd_resolution_t;
+        let tile_ref = &mut *tile;
+        let tilec = &mut tile_ref.comps_slice_mut()[compno as usize];
+        let res = &mut tilec.resolutions_slice_mut()[resno as usize];
         let header_slice = core::slice::from_raw_parts_mut(c as *mut u8, length as usize);
         let mut bio_storage = BioWriter::new(header_slice);
         let mut packet_empty = 0i32;
@@ -231,23 +229,24 @@ fn opj_t2_encode_packet(
         }
         /* </SOP> */
         if layno == 0 {
-            band = (*res).bands.as_mut_ptr();
             bandno = 0 as OPJ_UINT32;
-            while bandno < (*res).numbands {
-                let mut prc = std::ptr::null_mut::<opj_tcd_precinct_t>();
-                if opj_tcd_is_band_empty(band) == 0 {
-                    if precno >= (*res).pw.wrapping_mul((*res).ph) {
+            let precinct_limit = res.pw.wrapping_mul(res.ph);
+            while bandno < res.numbands {
+                let band = &mut res.bands[bandno as usize];
+                let band_empty = opj_tcd_is_band_empty(band as *mut opj_tcd_band_t) != 0;
+                if !band_empty {
+                    if precno >= precinct_limit {
                         event_msg!(
                             p_manager,
                             EVT_ERROR,
                             "opj_t2_encode_packet(): accessing precno=%u >= %u\n",
                             precno,
-                            (*res).pw.wrapping_mul((*res).ph),
+                            precinct_limit,
                         );
                         return 0i32;
                     }
-                    prc = &mut (*band)
-                        .precincts_slice_mut()[precno as usize] as *mut opj_tcd_precinct_t;
+                    let prc =
+                        &mut band.precincts_slice_mut()[precno as usize] as *mut opj_tcd_precinct_t;
                     opj_tgt_reset((*prc).incltree);
                     opj_tgt_reset((*prc).imsbtree);
                     l_nb_blocks = (*prc).enc_cblks_slice_mut().len() as OPJ_UINT32;
@@ -265,29 +264,29 @@ fn opj_t2_encode_packet(
                     }
                 }
                 bandno = bandno.wrapping_add(1);
-                band = band.offset(1)
             }
         }
         // BioWriter is already initialized with new() above
         bio_storage.putbit(if packet_empty != 0 { 0 } else { 1 });
 
         /* Writing Packet header */
-        band = (*res).bands.as_mut_ptr();
         bandno = 0 as OPJ_UINT32;
-        while packet_empty == 0 && bandno < (*res).numbands {
-            let mut prc_0 = std::ptr::null_mut::<opj_tcd_precinct_t>();
-            if opj_tcd_is_band_empty(band) == 0 {
-                if precno >= (*res).pw.wrapping_mul((*res).ph) {
+        let precinct_limit = res.pw.wrapping_mul(res.ph);
+        while packet_empty == 0 && bandno < res.numbands {
+            let band = &mut res.bands[bandno as usize];
+            let band_empty = opj_tcd_is_band_empty(band as *mut opj_tcd_band_t) != 0;
+            if !band_empty {
+                if precno >= precinct_limit {
                     event_msg!(
                         p_manager,
                         EVT_ERROR,
                         "opj_t2_encode_packet(): accessing precno=%u >= %u\n",
                         precno,
-                        (*res).pw.wrapping_mul((*res).ph),
+                        precinct_limit,
                     );
                     return 0i32;
                 }
-                prc_0 =
+                let prc_0 =
                     &mut (*band).precincts_slice_mut()[precno as usize] as *mut opj_tcd_precinct_t;
                 l_nb_blocks = (*prc_0).enc_cblks_slice_mut().len() as OPJ_UINT32;
                 cblkno = 0 as OPJ_UINT32;
@@ -388,7 +387,6 @@ fn opj_t2_encode_packet(
                 }
             }
             bandno = bandno.wrapping_add(1);
-            band = band.offset(1)
         }
         if !bio_storage.flush() {
             return 0i32;
@@ -424,12 +422,12 @@ fn opj_t2_encode_packet(
             (*info_PK).end_ph_pos = c.offset_from(dest) as OPJ_OFF_T
         }
         /* Writing the packet body */
-        band = (*res).bands.as_mut_ptr();
         bandno = 0 as OPJ_UINT32;
-        while packet_empty == 0 && bandno < (*res).numbands {
-            let mut prc_1 = std::ptr::null_mut::<opj_tcd_precinct_t>();
-            if opj_tcd_is_band_empty(band) == 0 {
-                prc_1 =
+        while packet_empty == 0 && bandno < res.numbands {
+            let band = &mut res.bands[bandno as usize];
+            let band_empty = opj_tcd_is_band_empty(band as *mut opj_tcd_band_t) != 0;
+            if !band_empty {
+                let prc_1 =
                     &mut (*band).precincts_slice_mut()[precno as usize] as *mut opj_tcd_precinct_t;
                 l_nb_blocks = (*prc_1).enc_cblks_slice_mut().len() as OPJ_UINT32;
                 cblkno = 0 as OPJ_UINT32;
@@ -480,7 +478,6 @@ fn opj_t2_encode_packet(
                 }
             }
             bandno = bandno.wrapping_add(1);
-            band = band.offset(1)
         }
         assert!(c >= dest);
         *p_data_written = (*p_data_written as core::ffi::c_uint)

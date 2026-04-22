@@ -614,8 +614,9 @@ pub(crate) fn opj_tcd_init_tile(
                                     let mut cblkxend = cblkxstart + ((1i32) << cblkwidthexpn);
                                     let mut cblkyend = cblkystart + ((1i32) << cblkheightexpn);
                                     if isEncoder != 0 {
-                                        let mut l_code_block =
-                                            (*l_current_precinct).cblks.enc.offset(cblkno as isize);
+                                        let l_code_block = &mut (*l_current_precinct)
+                                            .enc_cblks_slice_mut()[cblkno as usize]
+                                            as *mut opj_tcd_cblk_enc_t;
                                         if opj_tcd_code_block_enc_allocate(l_code_block) == 0 {
                                             return 0i32;
                                         }
@@ -632,8 +633,9 @@ pub(crate) fn opj_tcd_init_tile(
                                             return 0i32;
                                         }
                                     } else {
-                                        let mut l_code_block_0 =
-                                            (*l_current_precinct).cblks.dec.offset(cblkno as isize);
+                                        let l_code_block_0 = &mut (*l_current_precinct)
+                                            .dec_cblks_slice_mut()[cblkno as usize]
+                                            as *mut opj_tcd_cblk_dec_t;
                                         if opj_tcd_code_block_dec_allocate(l_code_block_0) == 0 {
                                             return 0i32;
                                         }
