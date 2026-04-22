@@ -1734,16 +1734,12 @@ fn opj_t1_clbl_decode_processor(mut user_data: *mut core::ffi::c_void) {
             x = (*cblk).x0 - (*band).x0;
             y = (*cblk).y0 - (*band).y0;
             if (*band).bandno & 1 != 0 {
-                let mut pres: *mut opj_tcd_resolution_t =
-                    &mut *(*tilec).resolutions.offset(resno.wrapping_sub(1) as isize)
-                        as *mut opj_tcd_resolution_t;
-                x += (*pres).x1 - (*pres).x0
+                let pres = &(*tilec).resolutions_slice()[resno.wrapping_sub(1) as usize];
+                x += pres.x1 - pres.x0
             }
             if (*band).bandno & 2 != 0 {
-                let mut pres_0: *mut opj_tcd_resolution_t =
-                    &mut *(*tilec).resolutions.offset(resno.wrapping_sub(1) as isize)
-                        as *mut opj_tcd_resolution_t;
-                y += (*pres_0).y1 - (*pres_0).y0
+                let pres = &(*tilec).resolutions_slice()[resno.wrapping_sub(1) as usize];
+                y += pres.y1 - pres.y0
             }
             datap = if !(*cblk).decoded_data.is_null() {
                 (*cblk).decoded_data
@@ -1915,32 +1911,30 @@ pub(crate) fn opj_t1_decode_cblks(
         let mut cblkno: OPJ_UINT32 = 0;
         resno = 0 as OPJ_UINT32;
         while resno < (*tilec).minimum_num_resolutions {
-            let mut res: *mut opj_tcd_resolution_t =
-                &mut *(*tilec).resolutions.offset(resno as isize) as *mut opj_tcd_resolution_t;
+            let res = &mut (*tilec).resolutions_slice_mut()[resno as usize];
             bandno = 0 as OPJ_UINT32;
-            while bandno < (*res).numbands {
-                let mut band: *mut opj_tcd_band_t =
-                    &mut *(*res).bands.as_mut_ptr().offset(bandno as isize) as *mut opj_tcd_band_t;
+            while bandno < res.numbands {
+                let band = &mut res.bands[bandno as usize];
+                let band_ptr = band as *mut opj_tcd_band_t;
+                let bandno_value = band.bandno;
+                let precinct_count = band.precincts_slice_mut().len() as OPJ_UINT32;
                 precno = 0 as OPJ_UINT32;
-                while precno < (*band).precincts_slice_mut().len() as OPJ_UINT32 {
-                    let mut precinct: *mut opj_tcd_precinct_t =
-                        &mut (*band).precincts_slice_mut()[precno as usize] as *mut opj_tcd_precinct_t;
+                while precno < precinct_count {
+                    let precinct = &mut band.precincts_slice_mut()[precno as usize];
                     if opj_tcd_is_subband_area_of_interest(
                         tcd,
                         (*tilec).compno,
                         resno,
-                        (*band).bandno,
-                        (*precinct).x0 as OPJ_UINT32,
-                        (*precinct).y0 as OPJ_UINT32,
-                        (*precinct).x1 as OPJ_UINT32,
-                        (*precinct).y1 as OPJ_UINT32,
+                        bandno_value,
+                        precinct.x0 as OPJ_UINT32,
+                        precinct.y0 as OPJ_UINT32,
+                        precinct.x1 as OPJ_UINT32,
+                        precinct.y1 as OPJ_UINT32,
                     ) == 0
                     {
                         cblkno = 0 as OPJ_UINT32;
-                        while cblkno < (*precinct).cw.wrapping_mul((*precinct).ch) {
-                            let mut cblk: *mut opj_tcd_cblk_dec_t =
-                                &mut *(*precinct).cblks.dec.offset(cblkno as isize)
-                                    as *mut opj_tcd_cblk_dec_t;
+                        while cblkno < precinct.cw.wrapping_mul(precinct.ch) {
+                            let cblk = &mut precinct.dec_cblks_slice_mut()[cblkno as usize];
                             if !(*cblk).decoded_data.is_null() {
                                 opj_aligned_free((*cblk).decoded_data as *mut core::ffi::c_void);
                                 (*cblk).decoded_data = std::ptr::null_mut::<OPJ_INT32>()
@@ -1950,15 +1944,15 @@ pub(crate) fn opj_t1_decode_cblks(
                     } else {
                         let mut current_block_34: u64;
                         cblkno = 0 as OPJ_UINT32;
-                        while cblkno < (*precinct).cw.wrapping_mul((*precinct).ch) {
-                            let mut cblk_0: *mut opj_tcd_cblk_dec_t =
-                                &mut *(*precinct).cblks.dec.offset(cblkno as isize)
+                        while cblkno < precinct.cw.wrapping_mul(precinct.ch) {
+                            let cblk_0 =
+                                &mut precinct.dec_cblks_slice_mut()[cblkno as usize]
                                     as *mut opj_tcd_cblk_dec_t;
                             if opj_tcd_is_subband_area_of_interest(
                                 tcd,
                                 (*tilec).compno,
                                 resno,
-                                (*band).bandno,
+                                bandno_value,
                                 (*cblk_0).x0 as OPJ_UINT32,
                                 (*cblk_0).y0 as OPJ_UINT32,
                                 (*cblk_0).x1 as OPJ_UINT32,
@@ -1993,7 +1987,7 @@ pub(crate) fn opj_t1_decode_cblks(
                                                 whole_tile_decoding: (*tcd).whole_tile_decoding,
                                                 resno,
                                                 cblk: cblk_0,
-                                                band,
+                                                band: band_ptr,
                                                 tilec,
                                                 tccp,
                                                 pret,
@@ -2248,17 +2242,13 @@ fn opj_t1_cblk_encode_processor(mut user_data: *mut core::ffi::c_void) {
         {
             let t1 = &mut t1_state;
 
-            if (*band).bandno & 1 != 0 {
-                let mut pres: *mut opj_tcd_resolution_t =
-                    &mut *(*tilec).resolutions.offset(resno.wrapping_sub(1) as isize)
-                        as *mut opj_tcd_resolution_t;
-                x += (*pres).x1 - (*pres).x0
+        if (*band).bandno & 1 != 0 {
+                let pres = &(*tilec).resolutions_slice()[resno.wrapping_sub(1) as usize];
+                x += pres.x1 - pres.x0
             }
             if (*band).bandno & 2 != 0 {
-                let mut pres_0: *mut opj_tcd_resolution_t =
-                    &mut *(*tilec).resolutions.offset(resno.wrapping_sub(1) as isize)
-                        as *mut opj_tcd_resolution_t;
-                y += (*pres_0).y1 - (*pres_0).y0
+                let pres = &(*tilec).resolutions_slice()[resno.wrapping_sub(1) as usize];
+                y += pres.y1 - pres.y0
             }
             if opj_t1_allocate_buffers(
                 t1,

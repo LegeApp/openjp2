@@ -172,8 +172,10 @@ pub(super) fn opj_tcd_makelayer_fixed(
         let mut k: OPJ_UINT32 = 0;
         let mut cp = tcd.cp;
         let mut tcd_tcp = tcd.tcp;
+        let image_comps = (*(*tcd).image).comps().unwrap_or(&[]);
         let tile_comps_fixed = tcd.tcd_image.tiles.comps_slice_mut();
         for (compno, tilec) in tile_comps_fixed.iter_mut().enumerate() {
+            let image_comp = &image_comps[compno];
             i = 0 as OPJ_UINT32;
             while i < (*tcd_tcp).numlayers {
                 j = 0 as OPJ_UINT32;
@@ -187,7 +189,7 @@ pub(super) fn opj_tcd_makelayer_fixed(
                                 .wrapping_add(j.wrapping_mul(3u32))
                                 .wrapping_add(k)
                                 as usize] as OPJ_FLOAT32
-                                * ((*(*(*tcd).image).comps.offset(compno as isize)).prec
+                                * (image_comp.prec
                                     as core::ffi::c_double
                                     / 16.0f64) as OPJ_FLOAT32)
                                 as OPJ_INT32;
@@ -210,10 +212,8 @@ pub(super) fn opj_tcd_makelayer_fixed(
                             while cblkno < prc.enc_cblks_slice_mut().len() as OPJ_UINT32 {
                                 let cblk = &mut prc.enc_cblks_slice_mut()[cblkno as usize];
                                 let mut n: OPJ_UINT32 = 0;
-                                let mut imsb = (*(*(*tcd).image).comps.offset(compno as isize))
-                                    .prec
-                                    .wrapping_sub(cblk.numbps)
-                                    as OPJ_INT32;
+                                let mut imsb =
+                                    image_comp.prec.wrapping_sub(cblk.numbps) as OPJ_INT32;
                                 /* Correction of the matrix of coefficient to include the IMSB information */
                                 if layno == 0u32 {
                                     value =
