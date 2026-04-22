@@ -366,9 +366,9 @@ pub(crate) fn opj_tcd_copy_tile_data(p_tcd: &mut opj_tcd, mut p_src: &[u8]) -> O
         if l_data_size != p_src.len() {
             return 0i32;
         }
-        let l_tilec = p_tcd.tcd_image.tiles.comps_slice();
+        let l_tilec = p_tcd.tcd_image.tiles.comps_slice_mut();
         let l_img_comp = (*p_tcd.image).comps().unwrap_or(&[]);
-        for (l_tilec, l_img_comp) in l_tilec.iter().zip(l_img_comp.iter()) {
+        for (l_tilec, l_img_comp) in l_tilec.iter_mut().zip(l_img_comp.iter()) {
             l_size_comp = l_img_comp.prec >> 3i32;
             l_remaining = l_img_comp.prec & 7u32;
             l_nb_elem = ((l_tilec.x1 - l_tilec.x0) as OPJ_SIZE_T)
@@ -379,11 +379,7 @@ pub(crate) fn opj_tcd_copy_tile_data(p_tcd: &mut opj_tcd, mut p_src: &[u8]) -> O
             if l_size_comp == 3u32 {
                 l_size_comp = 4 as OPJ_UINT32
             }
-            let l_dest = if l_tilec.data.is_null() || l_nb_elem == 0 {
-                &mut []
-            } else {
-                std::slice::from_raw_parts_mut(l_tilec.data, l_nb_elem as usize)
-            };
+            let l_dest = l_tilec.data_i32_slice_mut();
             match l_size_comp {
                 1 => {
                     let (src, remain) = p_src.split_at(l_nb_elem);

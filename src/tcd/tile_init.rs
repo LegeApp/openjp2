@@ -243,19 +243,16 @@ pub(crate) fn opj_tcd_init_tile(
         _q = ptrs.q;
         /*fprintf(stderr, "Tile border = %d,%d,%d,%d\n", l_tile->x0, l_tile->y0,l_tile->x1,l_tile->y1);*/
         /*tile->numcomps = image->numcomps; */
-        let numcomps_ti = p_tcd.tcd_image.tiles.numcomps as usize;
-        let tile_comps_ti = std::slice::from_raw_parts_mut(ptrs.tilec, numcomps_ti);
-        let tccps_ti = std::slice::from_raw_parts_mut(ptrs.tccp, numcomps_ti);
-        let image_comps_ti = std::slice::from_raw_parts_mut(ptrs.image_comp, numcomps_ti);
-        for (compno, ((tilec_ref, tccp_ref), image_comp_ref)) in tile_comps_ti
-            .iter_mut()
-            .zip(tccps_ti.iter_mut())
-            .zip(image_comps_ti.iter_mut())
-            .enumerate()
-        {
-            let l_tilec = tilec_ref as *mut opj_tcd_tilecomp_t;
+        let tilec_ptr = p_tcd.tcd_image.tiles.comps_slice_mut().as_mut_ptr();
+        let tccps_ti = &mut (&mut (*ptrs.tcp).tccps)[..p_tcd.tcd_image.tiles.numcomps as usize];
+        let image_comp_ptr = (*p_tcd.image)
+            .comps_mut()
+            .map(|comps| comps.as_mut_ptr())
+            .unwrap_or(std::ptr::null_mut());
+        for (compno, tccp_ref) in tccps_ti.iter_mut().enumerate() {
+            let l_tilec = tilec_ptr.add(compno);
             let l_tccp = tccp_ref as *mut opj_tccp_t;
-            let l_image_comp = image_comp_ref as *mut opj_image_comp_t;
+            let l_image_comp = image_comp_ptr.add(compno);
             /*fprintf(stderr, "compno = %d/%d\n", compno, l_tile->numcomps);*/
             (*l_image_comp).resno_decoded = 0 as OPJ_UINT32;
             /* border of each l_tile component (global) */
